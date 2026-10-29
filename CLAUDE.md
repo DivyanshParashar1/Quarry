@@ -36,7 +36,7 @@ Short, operational rules. Full context lives in `PLAN.md`.
 
 ## Commands
 - `pnpm i`
-- `docker compose up -d`
+- Postgres: native Homebrew `postgresql@17` + `pgvector` (`brew services start postgresql@17`; see the dev-up skill). `docker compose up -d` is the Docker alternative, not used on this machine.
 - `pnpm db:migrate`
 - `pnpm test`
 - `pnpm typecheck`

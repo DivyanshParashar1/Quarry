@@ -5,7 +5,7 @@ contacts, autopilot, live mode) in the order you'll want them.
 
 ## 1. Install
 
-Prerequisites: Node ≥ 22, pnpm (`corepack enable`), Docker, TeX Live with `latexmk`, and either the
+Prerequisites: Node ≥ 22, pnpm (`corepack enable`), Postgres 17 with pgvector (Homebrew; Docker also works), TeX Live with `latexmk`, and either the
 [Claude Code CLI](https://docs.claude.com/en/docs/claude-code) (logged in) or an OpenRouter API key.
 
 ```bash
@@ -13,7 +13,9 @@ pnpm i
 pnpm exec playwright install chromium     # needed for application form-fill and previews
 cp .env.example .env
 cp config.example.yaml config.yaml
-docker compose up -d                      # Postgres 16 + pgvector on :5432 (data in ./pgdata)
+brew install postgresql@17 pgvector && brew services start postgresql@17   # Postgres + pgvector on :5432
+psql -h localhost -d postgres -c "create role jobforge with login superuser password 'jobforge'" -c "create database jobforge owner jobforge"
+# (or, with Docker: docker compose up -d — Postgres 16 + pgvector, data in ./pgdata)
 pnpm db:migrate
 ```
 

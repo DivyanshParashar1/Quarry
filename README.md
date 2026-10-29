@@ -76,7 +76,7 @@ A longer walkthrough with diagrams is in [docs/architecture.md](docs/architectur
 |---|---|---|
 | Node.js ≥ 22 | runtime | `.nvmrc` pins it |
 | pnpm 11 | monorepo | `corepack enable` |
-| Docker | Postgres 16 + pgvector | `docker compose up -d` |
+| Postgres + pgvector | Native (Homebrew `postgresql@17` + `pgvector`) or Docker | `brew services start postgresql@17` (or `docker compose up -d`) |
 | An LLM | matching, tailoring, drafting | logged-in `claude` CLI **or** an `OPENROUTER_API_KEY` |
 | TeX Live (`latexmk`) | resume PDFs | `brew install --cask mactex-no-gui` / `apt install texlive-full latexmk` |
 | Playwright Chromium | applying, form previews | `pnpm exec playwright install chromium` |
@@ -93,7 +93,7 @@ git clone <this repo> quarry && cd quarry
 pnpm i
 cp .env.example .env              # set LLM_PROVIDER, and OPENROUTER_API_KEY if you use OpenRouter
 cp config.example.yaml config.yaml
-docker compose up -d              # Postgres on :5432
+brew services start postgresql@17 # Postgres on :5432 (or: docker compose up -d)
 pnpm db:migrate
 ```
 

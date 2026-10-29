@@ -2,8 +2,8 @@
 
 ## Setup
 
-**`pnpm db:migrate` / DB tests can't connect.** Postgres isn't up: `docker compose up -d`, then
-`docker compose ps` until it's healthy. `DATABASE_URL` in `.env` must match `docker-compose.yml`. DB tests skip
+**`pnpm db:migrate` / DB tests can't connect.** Postgres isn't up: `brew services start postgresql@17` and
+`pg_isready -h localhost` (Docker setups: `docker compose up -d`). `DATABASE_URL` in `.env` must match the `jobforge` role/database. DB tests skip
 with a warning when Postgres is down; `QUARRY_REQUIRE_DB=1` makes that a failure.
 
 **"too many clients" during tests.** The compose file sets `max_connections=100`; recreate the container if you

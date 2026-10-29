@@ -22,3 +22,4 @@ my_resume.tex
 
 # Your personal profile (resume, contact details, preferences). Start from profile.example/.
 profile/
+**/data/backups/
