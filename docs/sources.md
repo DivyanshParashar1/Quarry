@@ -85,7 +85,24 @@ A parser that fails on an email logs an event and skips it.
 ## Adding a job by hand
 
 From the dashboard Chat tab or Claude Code (MCP `add_job`), paste any job link; it is fetched, normalized and
-enters the pipeline like any other posting.
+enters the pipeline like any other posting. A job added by hand is kept whatever its location.
+
+## India only
+
+Quarry keeps jobs in India only (`packages/shared/src/india-location.ts`). Every fetched posting is classified by
+its locations before it is stored:
+
+- **India**: any location in India (a city, state, "India", "IND", "Remote - India"). Stored and matched.
+- **Unclear**: only "Remote", "Anywhere", "Worldwide", "Global" or "APAC" with no country. Stored, but not embedded
+  or matched until you decide: dashboard Jobs → **Unclear location** (India OK / Drop), or
+  `pnpm quarry jobs unclear` and `pnpm quarry jobs scope <id> india|drop`. A dropped job is remembered and never
+  comes back.
+- **Outside India**: everything else, including postings with no location and placeless words like "Hybrid",
+  "In-Office", "Multiple Locations". Not stored; the fetch summary counts them (`NOT INDIA`).
+
+`pnpm quarry jobs purge-non-india [--yes]` applied the same rule once to the jobs stored before Phase 25, and
+deleted the companies whose jobs were all abroad, except companies from an India list (GCC journal, Internshala,
+Hirect) or tagged India/GCC.
 
 ## Normalization and dedup
 

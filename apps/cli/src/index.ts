@@ -1,11 +1,13 @@
 #!/usr/bin/env tsx
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { createLogger, findUp, loadAppConfig, loadEnv, type AppConfig, type Env } from '@quarry/shared';
 import {
   countJobs,
   createDb,
+  decideJobScope,
+  listJobs,
   deleteBankAnswer,
   listAnswerBank,
   listBenchmarkJobs,
@@ -52,6 +54,8 @@ import {
   startBoss,
   waitForJobs,
   type SourceRunSummary,
+  purgeNonIndia,
+  removeCompaniesFromCsv,
 } from '@quarry/core';
 import { checkAntigravityCli, checkClaudeCli, checkCodexCli } from '@quarry/llm';
 import { importCompanies, parseCompaniesCsv } from './companies.js';
@@ -91,6 +95,13 @@ Usage:
       marks a board stale when the company moved to another ATS and the old board stopped working.
   quarry jobs list [--company <name>] [--q <title text>] [--limit <n>] [--all]
       Sorted by match score once \`quarry match\` has run. --all includes closed jobs.
+  quarry jobs unclear [--limit <n>]
+      Jobs whose only location is "Remote"/"Anywhere" with no country. Not matched until you decide.
+  quarry jobs scope <jobId> india|drop
+      india: keep it (it is then matched like any India job). drop: delete it; it never comes back.
+  quarry jobs purge-non-india [--yes]
+      One-time cleanup: delete jobs outside India, move remote-only ones to unclear, delete companies whose jobs
+      were all outside India (and their rows in data/companies.seed.csv). Without --yes: counts only.
   quarry profile load [--dir <profile dir>]
       Validate profile/facts.yaml + preferences.yaml and make them the active profile.
   quarry profile show
@@ -491,6 +502,57 @@ async function main(argv: string[]): Promise<number> {
       return 0;
     }
 
+    if (cmd === 'jobs' && sub === 'unclear') {
+      const rows = await listJobs(db, { scope: 'unclear', limit: values.limit ? Number(values.limit) : 100 });
+      console.log(
+        table(rows, [
+          { header: 'COMPANY', value: (r) => r.company, max: 24 },
+          { header: 'TITLE', value: (r) => r.title, max: 55 },
+          { header: 'LOCATION', value: (r) => r.locations.join('; '), max: 40 },
+          { header: 'POSTED', value: (r) => fmtDate(r.postedAt) },
+          { header: 'ID', value: (r) => r.id.slice(0, 8) },
+        ]),
+      );
+      const c = await countJobs(db);
+      console.log(`\n${rows.length} shown · ${c.unclear} unclear in total. Decide with: quarry jobs scope <id> india|drop`);
+      return 0;
+    }
+
+    if (cmd === 'jobs' && sub === 'scope') {
+      const [, , idArg, decision] = positionals;
+      if (!idArg || (decision !== 'india' && decision !== 'drop')) throw new UsageError('usage: quarry jobs scope <jobId> india|drop');
+      const id = await resolveIdPrefix(db, 'jobs', idArg);
+      const r = await decideJobScope(db, id, decision);
+      if (!r) throw new UsageError(`no job ${idArg}`);
+      console.log(r === 'kept' ? `Kept ${id.slice(0, 8)} as an India job.` : `Dropped ${id.slice(0, 8)}; it won't be fetched again.`);
+      return 0;
+    }
+
+    if (cmd === 'jobs' && sub === 'purge-non-india') {
+      const r = await purgeNonIndia(db, { apply: !!values.yes });
+      const j = r.jobs;
+      console.log(
+        `jobs: ${j.india} in India · ${j.unclear} unclear (remote, no country) · ${j.outside} outside India` +
+          ` · ${j.manual} added by hand (kept) · ${j.userDecided} already decided by you`,
+      );
+      console.log(`companies whose jobs were all outside India, to delete: ${r.companies.length}`);
+      for (const c of r.companies) console.log(`  ${c.name}`);
+      console.log(`kept as India companies (from an India list or tagged India/GCC; only their jobs abroad go): ${r.keptIndiaCompanies.length}`);
+      for (const c of r.keptIndiaCompanies) console.log(`  ${c.name}`);
+      if (!r.applied) {
+        console.log('\nDry run. Re-run with --yes to delete.');
+        return 0;
+      }
+      const seed = findUp(join('data', 'companies.seed.csv'));
+      if (seed && r.companies.length) {
+        const out = removeCompaniesFromCsv(readFileSync(seed, 'utf8'), r.companies.map((c) => c.name));
+        writeFileSync(seed, out.text);
+        console.log(`removed ${out.removed} rows from ${seed}`);
+      }
+      console.log(`Deleted ${j.outside} jobs and ${r.companies.length} companies.`);
+      return 0;
+    }
+
     throw new UsageError(`unknown command: ${positionals.join(' ')}`);
   } finally {
     await close();
@@ -619,6 +681,8 @@ async function fetchCommand(
         jobsCreated: 0,
         jobsUpdated: 0,
         jobsClosed: 0,
+        outsideIndia: 0,
+        dismissed: 0,
         error: out?.message ?? r.state,
       } satisfies SourceRunSummary;
     });
@@ -631,15 +695,16 @@ async function fetchCommand(
         { header: 'NEW', value: (r) => String(r.jobsCreated) },
         { header: 'SEEN', value: (r) => String(r.jobsUpdated) },
         { header: 'CLOSED', value: (r) => String(r.jobsClosed) },
+        { header: 'NOT INDIA', value: (r) => String(r.outsideIndia) },
         { header: 'ERROR', value: (r) => r.error ?? '', max: 50 },
       ]),
     );
     const ok = rows.filter((r) => r.ok).length;
-    const sum = (k: 'postings' | 'jobsCreated' | 'jobsClosed') => rows.reduce((a, r) => a + r[k], 0);
+    const sum = (k: 'postings' | 'jobsCreated' | 'jobsClosed' | 'outsideIndia') => rows.reduce((a, r) => a + r[k], 0);
     const c = await countJobs(db);
     console.log(
-      `\n${ok}/${rows.length} boards ok · ${sum('postings')} postings · ${sum('jobsCreated')} new jobs · ` +
-        `${sum('jobsClosed')} closed · ${c.open} open jobs total`,
+      `\n${ok}/${rows.length} boards ok · ${sum('postings')} postings (${sum('outsideIndia')} outside India, skipped) · ` +
+        `${sum('jobsCreated')} new jobs · ${sum('jobsClosed')} closed · ${c.open} open jobs total · ${c.unclear} unclear location`,
     );
     return ok === 0 ? 1 : 0;
   } finally {

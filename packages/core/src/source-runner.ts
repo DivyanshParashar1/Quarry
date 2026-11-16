@@ -4,6 +4,7 @@ import {
   appendEvent,
   closeStaleJobs,
   finishPluginRun,
+  listDismissedFingerprints,
   markSourceResult,
   recordPosting,
   startPluginRun,
@@ -11,7 +12,7 @@ import {
   type DB,
   type SourceTargetRow,
 } from '@quarry/db';
-import { normalizePosting } from './normalize.js';
+import { normalizePosting, postingScope } from './normalize.js';
 import { emitStage } from './triggers.js';
 import { isPluginPaused } from './ops-state.js';
 import { buildContext, type ContextDeps, type PluginRegistry } from './plugins.js';
@@ -45,6 +46,10 @@ export interface SourceRunSummary {
   jobsCreated: number;
   jobsUpdated: number;
   jobsClosed: number;
+  /** Phase 25: postings outside India (not stored). */
+  outsideIndia: number;
+  /** Phase 25: postings the user dropped earlier (not stored). */
+  dismissed: number;
   error?: string;
   /** True when retrying can't help (e.g. 404 board). */
   permanent?: boolean;
@@ -69,6 +74,8 @@ export async function runSourceTarget(deps: SourceRunDeps, row: SourceTargetRow)
     jobsCreated: 0,
     jobsUpdated: 0,
     jobsClosed: 0,
+    outsideIndia: 0,
+    dismissed: 0,
   };
   if (!pluginId) {
     summary.error = `no source plugin for ats_type ${row.atsType}`;
@@ -102,6 +109,7 @@ export async function runSourceTarget(deps: SourceRunDeps, row: SourceTargetRow)
 
   const newJobIds: string[] = [];
   try {
+    const dismissed = await listDismissedFingerprints(deps.db);
     for await (const item of loaded.plugin.fetch(ctx, target)) {
       summary.postings++;
       const parsed = rawPostingSchema.safeParse(item);
@@ -111,10 +119,20 @@ export async function runSourceTarget(deps: SourceRunDeps, row: SourceTargetRow)
         continue;
       }
       const raw = parsed.data;
+      // Phase 25: India only. Outside postings are not stored (a job that moved abroad then closes as stale).
+      const scope = postingScope(raw);
+      if (scope === 'outside') {
+        summary.outsideIndia++;
+        continue;
+      }
       const job = normalizePosting(raw, row.companyName);
+      if (dismissed.has(job.fingerprint)) {
+        summary.dismissed++;
+        continue;
+      }
       const r = await recordPosting(
         deps.db,
-        { ...job, companyId: row.companyId },
+        { ...job, companyId: row.companyId, locationScope: scope },
         {
           sourcePlugin: pluginId,
           companySourceId: row.companySourceId,
@@ -137,7 +155,14 @@ export async function runSourceTarget(deps: SourceRunDeps, row: SourceTargetRow)
       status: 'succeeded',
       itemsIn: summary.postings,
       itemsOut: summary.jobsCreated + summary.jobsUpdated,
-      meta: { created: summary.jobsCreated, updated: summary.jobsUpdated, closed: summary.jobsClosed, invalid: summary.invalid },
+      meta: {
+        created: summary.jobsCreated,
+        updated: summary.jobsUpdated,
+        closed: summary.jobsClosed,
+        invalid: summary.invalid,
+        outsideIndia: summary.outsideIndia,
+        dismissed: summary.dismissed,
+      },
     });
     await appendEvent(deps.db, {
       kind: 'source.run.succeeded',
@@ -169,7 +194,15 @@ export async function runSourceTarget(deps: SourceRunDeps, row: SourceTargetRow)
 }
 
 function pick(s: SourceRunSummary) {
-  return { postings: s.postings, created: s.jobsCreated, updated: s.jobsUpdated, closed: s.jobsClosed, invalid: s.invalid };
+  return {
+    postings: s.postings,
+    created: s.jobsCreated,
+    updated: s.jobsUpdated,
+    closed: s.jobsClosed,
+    invalid: s.invalid,
+    outsideIndia: s.outsideIndia,
+    dismissed: s.dismissed,
+  };
 }
 
 function errorMessage(err: unknown): string {

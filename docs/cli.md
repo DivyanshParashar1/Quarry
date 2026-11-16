@@ -26,6 +26,9 @@ Commands that could cause an external side effect are **dry runs** unless you pa
 | Command | Does |
 |---|---|
 | `jobs list [--company <name>] [--q <text>] [--limit <n>] [--all]` | Jobs, sorted by score once matched; `--all` includes closed. |
+| `jobs unclear [--limit <n>]` | Jobs located only "Remote"/"Anywhere" with no country; not matched until you decide. |
+| `jobs scope <jobId> india\|drop` | Keep an unclear job as an India job, or drop it for good. |
+| `jobs purge-non-india [--yes]` | One-time cleanup of jobs outside India (see [sources.md](sources.md#india-only)); counts only without `--yes`. |
 | `profile load [--dir <dir>]` | Validate and activate `facts.yaml` + `preferences.yaml`. |
 | `profile show` | Print the active profile. |
 | `embed` | Embed new/changed jobs, facts and the profile (local model). |

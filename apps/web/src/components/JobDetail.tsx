@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import Markdown from 'react-markdown';
 import { ExternalLink, X } from 'lucide-react';
 import { OutreachPanel } from '@/components/OutreachPanel';
@@ -10,7 +10,7 @@ import { ScoreBadge } from '@/components/ScoreBadge';
 import { Badge } from '@/components/ui/badge';
 import { buttonVariants, Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { getJson, type JobDetail as Detail } from '@/lib/api';
+import { getJson, send, type JobDetail as Detail } from '@/lib/api';
 import { cap, relativeDate } from '@/lib/format';
 import { cn } from '@/lib/utils';
 
@@ -56,6 +56,8 @@ export function JobDetail({ id, onClose, onOpenReview }: { id: string; onClose: 
           </Button>
         </div>
       </header>
+
+      {job.locationScope === 'unclear' && <ScopeCard jobId={job.id} onDropped={onClose} />}
 
       <Card className="p-4">
         <h3 className="mb-2 text-sm font-semibold">Why this score</h3>
@@ -145,5 +147,37 @@ export function JobDetail({ id, onClose, onOpenReview }: { id: string; onClose: 
         · first seen {relativeDate(job.firstSeenAt)} · last seen {relativeDate(job.lastSeenAt)}
       </footer>
     </article>
+  );
+}
+
+/** Phase 25: a remote job with no country. Keep it (it is then matched) or drop it for good. */
+function ScopeCard({ jobId, onDropped }: { jobId: string; onDropped: () => void }) {
+  const qc = useQueryClient();
+  const decide = useMutation({
+    mutationFn: (decision: 'india' | 'drop') => send<{ result: 'kept' | 'dropped' }>(`/api/jobs/${jobId}/scope`, 'POST', { decision }),
+    onSuccess: (r) => {
+      void qc.invalidateQueries({ queryKey: ['jobs'] });
+      void qc.invalidateQueries({ queryKey: ['stats'] });
+      if (r.result === 'dropped') onDropped();
+      else void qc.invalidateQueries({ queryKey: ['job', jobId] });
+    },
+  });
+  return (
+    <Card className="border-amber-300 bg-amber-50 p-4 dark:border-amber-700 dark:bg-amber-950/40">
+      <h3 className="text-sm font-semibold">Location unclear</h3>
+      <p className="mt-1 text-sm text-muted-foreground">
+        This posting says remote but names no country. Quarry is India only: keep it if it can be done from India.
+        Until you decide, it isn't matched.
+      </p>
+      <div className="mt-3 flex gap-2">
+        <Button size="sm" disabled={decide.isPending} onClick={() => decide.mutate('india')}>
+          India OK
+        </Button>
+        <Button size="sm" variant="outline" disabled={decide.isPending} onClick={() => decide.mutate('drop')}>
+          Drop
+        </Button>
+      </div>
+      {decide.error && <p className="mt-2 text-sm text-red-600">{decide.error.message}</p>}
+    </Card>
   );
 }

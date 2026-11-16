@@ -39,6 +39,17 @@ describe('source-successfactors', () => {
     expect(postings[0]!.postedAt?.toISOString().slice(0, 10)).toBe('2026-09-20');
   });
 
+  it('reads the location from labelled filters (recorded SAP feed, 2026-11-16)', async () => {
+    const sap = { kind: 'classic' as const, host: 'career5.successfactors.eu', companyId: 'SAP' };
+    const http = fixtureHttp({ [classicFeedUrl(sap)]: { file: fixture('sap-classic-feed.xml') } }, domains);
+    const postings = await collect(plugin.fetch(testContext(configSchema.parse({}), http), testTarget('career5.successfactors.eu/SAP')));
+    expect(postings.map((p) => [p.title, p.locations])).toEqual([
+      ['ABAP Developer along AI', ['Bangalore, India']],
+      [expect.stringMatching(/^PhD Internship/), ['Berlin, Germany', 'Virtual - Germany']],
+      [expect.stringMatching(/^Account Executive/), [expect.stringMatching(/, USA$/)]],
+    ]);
+  });
+
   it('filters the classic feed by location', async () => {
     const http = fixtureHttp({ [classicFeedUrl(classic)]: { file: fixture('classic-feed.xml') } }, domains);
     const postings = await collect(

@@ -1,6 +1,7 @@
 // Dashboard filter state <-> URL query string <-> /api/jobs params. Pure, so it's unit tested.
 
-export type View = 'ranked' | 'all' | 'unscored' | 'excluded';
+/** `unclear` (Phase 25): remote jobs with no country, waiting for the user to keep or drop them. */
+export type View = 'ranked' | 'all' | 'unscored' | 'excluded' | 'unclear';
 export type RemotePolicy = 'remote' | 'hybrid' | 'onsite';
 
 export interface Filters {
@@ -23,7 +24,7 @@ export const DEFAULT_FILTERS: Filters = {
   sort: 'score',
 };
 
-const VIEWS: View[] = ['ranked', 'all', 'unscored', 'excluded'];
+const VIEWS: View[] = ['ranked', 'all', 'unscored', 'excluded', 'unclear'];
 const REMOTE: RemotePolicy[] = ['remote', 'hybrid', 'onsite'];
 
 export function filtersFromSearch(search: string): Filters {
@@ -61,12 +62,14 @@ const VIEW_METHODS: Record<View, string | null> = {
   all: null,
   unscored: 'unscored',
   excluded: 'filtered,prefilter',
+  unclear: null,
 };
 
 export function apiParams(f: Filters, limit: number, offset: number): URLSearchParams {
   const p = new URLSearchParams({ limit: String(limit), offset: String(offset), sort: f.sort });
   const method = VIEW_METHODS[f.view];
   if (method) p.set('method', method);
+  if (f.view === 'unclear') p.set('scope', 'unclear');
   if (f.q.trim()) p.set('q', f.q.trim());
   if (f.company.trim()) p.set('company', f.company.trim());
   if (f.location.trim()) p.set('location', f.location.trim());

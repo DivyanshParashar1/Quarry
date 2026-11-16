@@ -49,13 +49,14 @@ export function createQuarryMcp(api: ApiClient, opts: { version?: string } = {})
     'list_jobs',
     {
       title: 'List jobs',
-      description: 'Search canonical jobs, ranked by match score for the active profile. view: ranked (LLM-scored), all, unscored, excluded.',
+      description:
+        'Search canonical jobs (India only), ranked by match score for the active profile. view: ranked (LLM-scored), all, unscored, excluded, unclear (remote with no country; waiting for the user to keep or drop).',
       inputSchema: {
         q: z.string().optional().describe('Title contains'),
         company: z.string().optional(),
         location: z.string().optional(),
         remote: z.array(z.enum(['remote', 'hybrid', 'onsite'])).optional(),
-        view: z.enum(['ranked', 'all', 'unscored', 'excluded']).default('ranked'),
+        view: z.enum(['ranked', 'all', 'unscored', 'excluded', 'unclear']).default('ranked'),
         minScore: z.number().int().min(0).max(100).optional(),
         limit: z.number().int().min(1).max(100).default(20),
       },
@@ -68,7 +69,8 @@ export function createQuarryMcp(api: ApiClient, opts: { version?: string } = {})
           company: a.company,
           location: a.location,
           remote: a.remote?.join(','),
-          method: { ranked: 'llm,keyword', all: undefined, unscored: 'unscored', excluded: 'filtered,prefilter' }[a.view],
+          method: { ranked: 'llm,keyword', all: undefined, unscored: 'unscored', excluded: 'filtered,prefilter', unclear: undefined }[a.view],
+          scope: a.view === 'unclear' ? 'unclear' : undefined,
           minScore: a.minScore,
           limit: a.limit,
         }),

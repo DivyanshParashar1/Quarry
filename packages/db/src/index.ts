@@ -18,3 +18,4 @@ export * from './pipeline-repo.js';
 export * from './incident-repo.js';
 export * from './chat-repo.js';
 export * from './sent-email-repo.js';
+export * from './scope-repo.js';

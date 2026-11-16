@@ -586,3 +586,12 @@ emails or LinkedIn actions. Those parts wait for the user (listed below).
 - Checks: warns on no resume attached and on a repeat application to the same address for the same role. No cooldown.
 - Reply tracking for nameless inboxes: a `<Company> Hiring Team` contact (source `compose_application`), left out of fan-out, autopilot and enrichment via `listContacts({ peopleOnly: true })`.
 - No new dependencies, no migration.
+
+## [Phase 25] — India only
+
+- **Location classifier** (`packages/shared/src/india-location.ts`): `india` (any Indian city/state/"India"/"IND"), `unclear` (only remote/anywhere-style words, no country), `outside` (everything else, no location, and placeless words like "Hybrid", "In-Office", "Multiple Locations"). Handles "Indiana"/"IN", Pakistani Hyderabad/Punjab, two-letter US state codes. Tested against real strings from the jobs table.
+- **Ingest**: board and alert fetches skip postings outside India (counted as `outsideIndia`, shown as NOT INDIA in `quarry fetch`), store remote-only ones as `unclear`, and skip fingerprints the user dropped. A job added by hand is always kept. Alert companies are no longer created for jobs abroad.
+- **Unclear bucket**: `jobs.location_scope` + `scope_decided_by`, `dismissed_jobs` (migration `0022`). Unclear jobs are not embedded or matched. Dashboard Jobs → **Unclear location** view with India OK / Drop; `POST /api/jobs/:id/scope`; `quarry jobs unclear`, `quarry jobs scope <id> india|drop`; MCP `list_jobs` view `unclear`.
+- **Cleanup** `quarry jobs purge-non-india [--yes]` (run once on 2026-11-16): deleted 17,800 jobs outside India and 51 companies whose jobs were all abroad (and 17 seed CSV rows); kept companies from India lists or tagged India/GCC (TCS, Volkswagen Group, Gateway Software Solutions). Left 2,151 India jobs and 72 unclear.
+- **Source fixes** found on the way: Greenhouse now reads `offices` after `location` (Cloudflare's "Hybrid" jobs were really "Remote India"); SuccessFactors classic feeds read labelled filters (SAP: Internal Posting Location, Country, Additional Locations; 37 hidden Bangalore jobs). Recorded fixtures added. A posting seen again now refreshes the job's locations.
+- No new dependencies.

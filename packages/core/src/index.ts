@@ -37,3 +37,4 @@ export * from './sweeper.js';
 export * from './answers.js';
 export * from './compose.js';
 export * from './compose-research.js';
+export * from './india-scope.js';

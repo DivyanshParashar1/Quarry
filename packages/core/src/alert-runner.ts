@@ -5,6 +5,7 @@ import {
   finishPluginRun,
   getState,
   listAllCompanies,
+  listDismissedFingerprints,
   recordPosting,
   setState,
   startPluginRun,
@@ -12,7 +13,7 @@ import {
   type DB,
 } from '@quarry/db';
 import type { GmailHandle } from '@quarry/plugin-sdk';
-import { companyMatchKey, normalizePosting } from './normalize.js';
+import { companyMatchKey, normalizePosting, postingScope } from './normalize.js';
 import { buildContext, type ContextDeps, type PluginRegistry } from './plugins.js';
 
 export const ALERT_SOURCE_ID = 'source-gmail-alerts';
@@ -34,6 +35,9 @@ export interface AlertRunSummary {
   jobsUpdated: number;
   companiesCreated: number;
   parseFailures: number;
+  /** Phase 25: postings outside India / dropped earlier by the user (not stored). */
+  outsideIndia: number;
+  dismissed: number;
   since: string;
   error?: string;
 }
@@ -58,6 +62,8 @@ export async function runAlertSource(deps: AlertRunDeps, opts: { since?: Date } 
     jobsUpdated: 0,
     companiesCreated: 0,
     parseFailures: 0,
+    outsideIndia: 0,
+    dismissed: 0,
     since: since?.toISOString() ?? 'lookback',
   };
   const log = deps.log.child({ plugin: ALERT_SOURCE_ID });
@@ -83,6 +89,7 @@ export async function runAlertSource(deps: AlertRunDeps, opts: { since?: Date } 
   for (const c of await listAllCompanies(deps.db)) known.set(companyMatchKey(c.name), c);
 
   try {
+    const dismissed = await listDismissedFingerprints(deps.db);
     for await (const item of loaded.plugin.fetch(ctx, target)) {
       summary.postings++;
       const parsed = rawPostingSchema.safeParse(item);
@@ -91,6 +98,12 @@ export async function runAlertSource(deps: AlertRunDeps, opts: { since?: Date } 
         continue;
       }
       const raw = parsed.data;
+      // Phase 25: India only, decided before a company is created for it.
+      const scope = postingScope(raw);
+      if (scope === 'outside') {
+        summary.outsideIndia++;
+        continue;
+      }
       const key = companyMatchKey(raw.companyName!);
       let company = known.get(key);
       if (!company) {
@@ -100,9 +113,13 @@ export async function runAlertSource(deps: AlertRunDeps, opts: { since?: Date } 
         if (c.created) summary.companiesCreated++;
       }
       const job = normalizePosting(raw, company.name);
+      if (dismissed.has(job.fingerprint)) {
+        summary.dismissed++;
+        continue;
+      }
       const r = await recordPosting(
         deps.db,
-        { ...job, companyId: company.id },
+        { ...job, companyId: company.id, locationScope: scope },
         { sourcePlugin: ALERT_SOURCE_ID, companySourceId: null, externalId: raw.externalId, url: raw.url, payload: raw.payload },
         startedAt,
       );

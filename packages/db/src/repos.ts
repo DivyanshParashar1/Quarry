@@ -144,6 +144,10 @@ export interface CanonicalJobInput {
   applyUrl: string | null;
   postedAt: Date | null;
   fingerprint: string;
+  /** Phase 25: `india` (default) or `unclear`. Outside-India postings never reach recordPosting. */
+  locationScope?: 'india' | 'unclear';
+  /** Phase 25: `manual` for a job added by hand; kept, like a user decision, when the posting is seen again. */
+  scopeDecidedBy?: 'manual' | null;
 }
 
 export interface RawPostingInput {
@@ -184,6 +188,11 @@ export async function recordPosting(
           remotePolicy: sql`coalesce(${jobs.remotePolicy}, excluded.remote_policy)`,
           seniority: sql`coalesce(${jobs.seniority}, excluded.seniority)`,
           postedAt: sql`least(${jobs.postedAt}, excluded.posted_at)`,
+          // Phase 25: the latest locations win (a source may start reporting more of them, e.g. Greenhouse offices).
+          locations: sql`case when cardinality(excluded.locations) > 0 then excluded.locations else ${jobs.locations} end`,
+          // A scope the user (or a manual add) decided sticks; otherwise the latest classification wins.
+          locationScope: sql`case when ${jobs.scopeDecidedBy} is not null then ${jobs.locationScope} else excluded.location_scope end`,
+          scopeDecidedBy: sql`coalesce(${jobs.scopeDecidedBy}, excluded.scope_decided_by)`,
         },
       })
       .returning({ id: jobs.id, created: sql<boolean>`(xmax = 0)` });
@@ -260,9 +269,9 @@ export interface JobListRow {
 
 export async function listJobs(
   db: DB,
-  f: { company?: string; q?: string; includeClosed?: boolean; limit?: number } = {},
+  f: { company?: string; q?: string; includeClosed?: boolean; limit?: number; scope?: 'india' | 'unclear' } = {},
 ): Promise<JobListRow[]> {
-  const conds: SQL[] = [];
+  const conds: SQL[] = [eq(jobs.locationScope, f.scope ?? 'india')];
   if (!f.includeClosed) conds.push(isNull(jobs.closedAt));
   if (f.company) conds.push(ilike(companies.name, `%${f.company}%`));
   if (f.q) conds.push(ilike(jobs.title, `%${f.q}%`));
@@ -287,13 +296,14 @@ export async function listJobs(
     .limit(f.limit ?? 50);
 }
 
-export async function countJobs(db: DB): Promise<{ open: number; closed: number; rawPostings: number }> {
-  const [r] = await db.execute<{ open: number; closed: number; raw: number }>(sql`
+export async function countJobs(db: DB): Promise<{ open: number; closed: number; rawPostings: number; unclear: number }> {
+  const [r] = await db.execute<{ open: number; closed: number; raw: number; unclear: number }>(sql`
     select
-      (select count(*)::int from ${jobs} where closed_at is null) as open,
-      (select count(*)::int from ${jobs} where closed_at is not null) as closed,
+      (select count(*)::int from ${jobs} where closed_at is null and location_scope = 'india') as open,
+      (select count(*)::int from ${jobs} where closed_at is not null and location_scope = 'india') as closed,
+      (select count(*)::int from ${jobs} where closed_at is null and location_scope = 'unclear') as unclear,
       (select count(*)::int from ${rawPostings}) as raw`);
-  return { open: r!.open, closed: r!.closed, rawPostings: r!.raw };
+  return { open: r!.open, closed: r!.closed, rawPostings: r!.raw, unclear: r!.unclear };
 }
 
 // ---------------------------------------------------------------------------

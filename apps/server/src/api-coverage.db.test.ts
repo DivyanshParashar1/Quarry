@@ -97,6 +97,7 @@ describe.skipIf(!adminUrl)('API coverage (every route, postgres)', () => {
     { route: 'GET /api/jobs', url: () => '/api/jobs', expect: [200] },
     { route: 'POST /api/jobs', url: () => '/api/jobs', body: () => ({ company: 'Gamma', title: 'Platform Engineer', url: 'https://gamma.example/jobs/1', description: 'Build the platform.\n\n- Go\n- Postgres' }), expect: [201] },
     { route: 'GET /api/jobs/:id', url: () => `/api/jobs/${job()}`, expect: [200] },
+    { route: 'POST /api/jobs/:id/scope', url: () => `/api/jobs/${job()}/scope`, body: () => ({ decision: 'india' }), expect: [200] },
     { route: 'GET /api/jobs/:id/outreach', url: () => `/api/jobs/${job()}/outreach`, expect: [200] },
     { route: 'POST /api/jobs/:id/deadline', url: () => `/api/jobs/${job()}/deadline`, body: () => ({}), expect: [503] },
     { route: 'POST /api/jobs/:id/tailor', url: () => `/api/jobs/${job()}/tailor`, body: () => ({}), expect: [503] },

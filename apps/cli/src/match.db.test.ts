@@ -20,9 +20,27 @@ import { createRegistry } from '@quarry/plugins';
 const adminUrl = testDbAdminUrl();
 const fixture = (plugin: string, f: string) =>
   readFileSync(fileURLToPath(new URL(`../../../plugins/${plugin}/fixtures/${f}`, import.meta.url)), 'utf8');
+/** Phase 25: Quarry keeps India jobs only, so tests that need stored jobs move the recorded postings to Indian cities. */
+const CITIES = ['Bengaluru, India', 'Pune, India', 'Hyderabad, India', 'Chennai, India', 'Gurugram, India', 'Mumbai, India'];
+function inIndia(plugin: 'source-greenhouse' | 'source-lever', json: string): string {
+  const data = JSON.parse(json) as unknown;
+  if (plugin === 'source-lever') {
+    (data as { categories: { location?: string; allLocations?: string[] } }[]).forEach((p, i) => {
+      p.categories.location = CITIES[i % CITIES.length]!;
+      p.categories.allLocations = [CITIES[i % CITIES.length]!];
+    });
+  } else {
+    (data as { jobs: { location: { name: string }; offices?: unknown[] }[] }).jobs.forEach((j, i) => {
+      j.location = { name: CITIES[i % CITIES.length]! };
+      j.offices = [];
+    });
+  }
+  return JSON.stringify(data);
+}
+
 const routes: Record<string, string> = {
-  [boardUrl('airbnb', true)]: fixture('source-greenhouse', 'airbnb-jobs.json'),
-  [postingsUrl('leverdemo')]: fixture('source-lever', 'leverdemo-postings.json'),
+  [boardUrl('airbnb', true)]: inIndia('source-greenhouse', fixture('source-greenhouse', 'airbnb-jobs.json')),
+  [postingsUrl('leverdemo')]: inIndia('source-lever', fixture('source-lever', 'leverdemo-postings.json')),
 };
 const fakeFetch = (async (url: URL) => new Response(routes[url.href]!, { status: 200 })) as unknown as typeof fetch;
 

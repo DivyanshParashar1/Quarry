@@ -26,7 +26,7 @@ export async function jobsNeedingEmbedding(db: DB, limit = 500): Promise<JobForE
     })
     .from(jobs)
     .innerJoin(companies, eq(companies.id, jobs.companyId))
-    .where(and(isNull(jobs.embedding), isNull(jobs.closedAt)))
+    .where(and(isNull(jobs.embedding), isNull(jobs.closedAt), eq(jobs.locationScope, 'india')))
     .orderBy(asc(jobs.firstSeenAt), asc(jobs.id))
     .limit(limit);
 }
@@ -35,7 +35,7 @@ export async function countJobsNeedingEmbedding(db: DB): Promise<number> {
   const [r] = await db
     .select({ n: sql<number>`count(*)::int` })
     .from(jobs)
-    .where(and(isNull(jobs.embedding), isNull(jobs.closedAt)));
+    .where(and(isNull(jobs.embedding), isNull(jobs.closedAt), eq(jobs.locationScope, 'india')));
   return r!.n;
 }
 
@@ -71,7 +71,8 @@ export async function jobsToMatch(
   profileVersion: string,
   opts: { rescore?: boolean; limit?: number; jobIds?: string[] } = {},
 ): Promise<JobForMatch[]> {
-  const conds: SQL[] = [isNull(jobs.closedAt)];
+  // Phase 25: only India jobs are matched; unclear ones wait for the user.
+  const conds: SQL[] = [isNull(jobs.closedAt), eq(jobs.locationScope, 'india')];
   if (!opts.rescore) {
     conds.push(
       sql`not exists (select 1 from ${matchResults} m where m.job_id = ${jobs.id} and m.profile_version = ${profileVersion})`,
@@ -166,6 +167,8 @@ export interface RankedJobFilter {
   offset?: number;
   /** Only these jobs (Phase 18 per-job trigger). */
   jobIds?: string[];
+  /** Phase 25: `india` (default) or the `unclear` review bucket. */
+  scope?: 'india' | 'unclear';
 }
 
 export interface RankedJobRow {
@@ -190,7 +193,7 @@ export interface RankedJobRow {
 
 export async function listRankedJobs(db: DB, f: RankedJobFilter): Promise<{ rows: RankedJobRow[]; total: number }> {
   const version = f.profileVersion ?? '';
-  const conds: SQL[] = [];
+  const conds: SQL[] = [eq(jobs.locationScope, f.scope ?? 'india')];
   if (!f.includeClosed) conds.push(isNull(jobs.closedAt));
   if (f.jobIds) conds.push(f.jobIds.length ? inArray(jobs.id, f.jobIds) : sql`false`);
   if (f.q) conds.push(ilike(jobs.title, `%${escapeLike(f.q)}%`));
@@ -268,6 +271,8 @@ export interface JobDetail {
   company: { id: string; name: string; domain: string | null; tags: string[] };
   title: string;
   locations: string[];
+  /** Phase 25: `india` or `unclear`. */
+  locationScope: string;
   remotePolicy: string | null;
   seniority: string | null;
   descriptionMd: string | null;
@@ -332,6 +337,7 @@ export async function getJobDetail(db: DB, id: string, profileVersion: string | 
     lastSeenAt: job.lastSeenAt,
     closedAt: job.closedAt,
     closedReason: job.closedReason,
+    locationScope: job.locationScope,
     deadline: job.deadlineInferredAt
       ? {
           date: job.inferredDeadline,

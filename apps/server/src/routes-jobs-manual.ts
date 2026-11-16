@@ -52,7 +52,9 @@ export function registerManualJobRoutes(app: FastifyInstance, o: { db: DB }): vo
       postedAt: b.postedAt,
       payload: { source: 'manual' },
     };
-    const r = await recordPosting(o.db, { ...normalizePosting(raw, b.company), companyId: company.id }, { sourcePlugin: 'manual', companySourceId: null, externalId: b.url, url: b.url, payload: raw.payload }, new Date());
+    // Phase 25: a job added by hand is stored whatever its location (the user's explicit choice).
+    const job = { ...normalizePosting(raw, b.company), companyId: company.id, locationScope: 'india' as const, scopeDecidedBy: 'manual' as const };
+    const r = await recordPosting(o.db, job, { sourcePlugin: 'manual', companySourceId: null, externalId: b.url, url: b.url, payload: raw.payload }, new Date());
     await appendEvent(o.db, { kind: 'job.added_manually', subjectType: 'job', subjectId: r.jobId, payload: { url: b.url, created: r.jobCreated } });
     if (r.jobCreated) emitStage({ kind: 'jobs.new', jobIds: [r.jobId] });
     return reply.status(r.jobCreated ? 201 : 200).send({ jobId: r.jobId, created: r.jobCreated, companyId: company.id });

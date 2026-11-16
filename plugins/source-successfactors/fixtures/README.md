@@ -17,3 +17,10 @@ Re-record against real tenants before trusting either parser.
 (scripts/styles stripped). Newer RMK sites render results as tiles (`li.job-tile.job-id-N`, `a.jobTitle-link`,
 `div#job-N-desktop-section-location-value`, "Showing 1 to 25 of 1826 Jobs"), which the parser now reads alongside
 the table layout. Cargill's site is on its own domain, which the plugin's manifest can't reach (see CHANGELOG Phase 23).
+
+**Recorded 2026-11-16 (Phase 25, read-only):** `sap-classic-feed.xml` — three jobs from
+`career5.successfactors.eu/career?company=SAP&career_ns=job_listing_summary&resultType=XML` (descriptions trimmed). This
+tenant has no `<Location>`/`<City>`/`<Country>` elements; the location lives in labelled filters
+(`<filterN><label>Internal Posting Location</label><value>Bangalore</value></filterN>`, `Country`, `Additional Locations`).
+Volkswagen's feed (`VWAGLPPROD10`, same date) has the same filters, but every one is empty: its summary feed carries no
+location at all.

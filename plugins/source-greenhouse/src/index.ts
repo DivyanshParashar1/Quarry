@@ -17,6 +17,10 @@ const ghJob = z
     title: z.string(),
     absolute_url: z.string().url().nullable().optional(),
     location: z.object({ name: z.string().nullable().optional() }).nullable().optional(),
+    offices: z
+      .array(z.object({ name: z.string().nullable().optional(), location: z.string().nullable().optional() }).passthrough())
+      .nullable()
+      .optional(),
     content: z.string().nullable().optional(),
     first_published: z.string().nullable().optional(),
     updated_at: z.string().nullable().optional(),
@@ -42,7 +46,7 @@ export function toRawPosting(job: GhJob): RawPosting {
     url,
     applyUrl: url,
     title: job.title,
-    locations: (job.location?.name ?? '').split(/\s*[;|]\s*/).filter((s) => s.trim()),
+    locations: locationsOf(job),
     remotePolicy: workplaceType(job),
     department: job.departments?.[0]?.name ?? null,
     // Greenhouse returns entity-escaped HTML.
@@ -50,6 +54,25 @@ export function toRawPosting(job: GhJob): RawPosting {
     postedAt: posted ? new Date(posted) : null,
     payload: job,
   };
+}
+
+/**
+ * The posting's location first (it keeps the job's fingerprint stable), then its offices. Some boards put only a
+ * workplace word in `location` ("Hybrid", "Distributed") and the real cities in `offices` (Cloudflare).
+ */
+export function locationsOf(job: GhJob): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const add = (l: string | null | undefined) => {
+    const v = l?.trim();
+    if (v && !seen.has(v.toLowerCase())) {
+      seen.add(v.toLowerCase());
+      out.push(v);
+    }
+  };
+  for (const l of (job.location?.name ?? '').split(/\s*[;|]\s*/)) add(l);
+  for (const o of job.offices ?? []) add(o.name ?? o.location);
+  return out;
 }
 
 function workplaceType(job: GhJob): RemotePolicy | null {

@@ -33,6 +33,12 @@ describe('source-greenhouse', () => {
     expect(first.descriptionHtml).not.toMatch(/&lt;/);
   });
 
+  it('adds the offices after the location (recorded Cloudflare posting: location "Hybrid", office "Remote India")', async () => {
+    const http = fixtureHttp({ [boardUrl('cloudflare', true)]: { file: fixture('cloudflare-offices.json') } }, domains);
+    const [p] = await collect(plugin.fetch(testContext(configSchema.parse({}), http), testTarget('cloudflare')));
+    expect(p!.locations).toEqual(['Hybrid', 'Remote India']);
+  });
+
   it('url-encodes the board token', () => {
     expect(boardUrl('a b/c', false)).toBe('https://boards-api.greenhouse.io/v1/boards/a%20b%2Fc/jobs');
   });

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { decodeEntities, type RawPosting, type RemotePolicy } from '@quarry/plugin-sdk';
+import { classifyLocationScope, type LocationScope } from '@quarry/shared';
 
 export interface NormalizedJob {
   title: string;
@@ -13,12 +14,27 @@ export interface NormalizedJob {
   fingerprint: string;
 }
 
-export function normalizePosting(raw: RawPosting, companyName: string): NormalizedJob {
-  const title = collapse(decodeEntities(raw.title));
+/** Cleaned locations and the remote policy (stated, or inferred from a "Remote" location). */
+export function postingLocations(raw: Pick<RawPosting, 'locations' | 'remotePolicy'>): {
+  locations: string[];
+  remotePolicy: RemotePolicy | null;
+} {
   const locations = dedupe(
     raw.locations.map((l) => collapse(decodeEntities(l))).filter((l) => l && !PLACEHOLDER_LOCATION.test(l)),
   );
   const remotePolicy = raw.remotePolicy ?? (locations.some((l) => /\bremote\b/i.test(l)) ? 'remote' : null);
+  return { locations, remotePolicy };
+}
+
+/** Phase 25: `india`, `unclear` (remote, no country) or `outside` (never stored). */
+export function postingScope(raw: Pick<RawPosting, 'locations' | 'remotePolicy'>): LocationScope {
+  const { locations, remotePolicy } = postingLocations(raw);
+  return classifyLocationScope(locations, remotePolicy);
+}
+
+export function normalizePosting(raw: RawPosting, companyName: string): NormalizedJob {
+  const title = collapse(decodeEntities(raw.title));
+  const { locations, remotePolicy } = postingLocations(raw);
   const normalizedTitle = normalizeTitle(title);
   return {
     title,

@@ -155,6 +155,13 @@
       "when": 1793307781983,
       "tag": "0021_red_titania",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1794806350476,
+      "tag": "0022_light_machine_man",
+      "breakpoints": true
     }
   ]
 }

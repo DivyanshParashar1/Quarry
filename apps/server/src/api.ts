@@ -4,6 +4,8 @@ import fastifyMultipart from '@fastify/multipart';
 import fastifyStatic from '@fastify/static';
 import { z } from 'zod';
 import {
+  appendEvent,
+  decideJobScope,
   getActiveProfile,
   getJobDetail,
   lastEvent,
@@ -14,7 +16,7 @@ import {
   type DB,
 } from '@quarry/db';
 import { ConfigError, parseAppConfig, type AppConfig, type LLMClient, type Logger } from '@quarry/shared';
-import { OutreachError, type SweepResult, type SequencerDeps, type ApplyDeps, type DeadlineDeps, type LinkedInDeps, type PageFetcher, type AutopilotRunDeps, type OutreachDeps, type OutreachErrorCode, type TailorRunDeps } from '@quarry/core';
+import { emitStage, OutreachError, type SweepResult, type SequencerDeps, type ApplyDeps, type DeadlineDeps, type LinkedInDeps, type PageFetcher, type AutopilotRunDeps, type OutreachDeps, type OutreachErrorCode, type TailorRunDeps } from '@quarry/core';
 import { registerContactRoutes } from './routes-contacts.js';
 import { registerLibraryRoutes } from './routes-library.js';
 import { registerOutreachRoutes } from './routes-outreach.js';
@@ -56,6 +58,8 @@ export const jobsQuerySchema = z
       .transform((v) => v === '1' || v === 'true'),
     limit: z.coerce.number().int().min(1).max(200).default(50),
     offset: z.coerce.number().int().min(0).default(0),
+    /** Phase 25: India jobs (default) or the unclear-location review bucket. */
+    scope: z.enum(['india', 'unclear']).default('india'),
   })
   .strict();
 export type JobsQuery = z.input<typeof jobsQuerySchema>;
@@ -202,8 +206,20 @@ export async function buildApi(opts: ApiOptions): Promise<FastifyInstance> {
       sort: q.sort,
       limit: q.limit,
       offset: q.offset,
+      scope: q.scope,
     });
     return { total, profileVersion: profile?.version ?? null, rows };
+  });
+
+  // Phase 25: keep an unclear-location job as an India job, or drop it for good.
+  app.post('/api/jobs/:id/scope', async (req, reply) => {
+    const { id } = z.object({ id: z.string().uuid() }).parse(req.params);
+    const { decision } = z.object({ decision: z.enum(['india', 'drop']) }).strict().parse(req.body ?? {});
+    const r = await decideJobScope(db, id, decision);
+    if (!r) return reply.status(404).send({ error: 'not_found' });
+    await appendEvent(db, { kind: `job.scope.${r}`, subjectType: 'job', subjectId: id, payload: { decision } });
+    if (r === 'kept') emitStage({ kind: 'jobs.new', jobIds: [id] });
+    return { result: r };
   });
 
   app.get('/api/jobs/:id', async (req, reply) => {

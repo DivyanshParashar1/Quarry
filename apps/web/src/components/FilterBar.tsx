@@ -9,6 +9,7 @@ const VIEWS: { id: View; label: string }[] = [
   { id: 'all', label: 'All' },
   { id: 'unscored', label: 'Unscored' },
   { id: 'excluded', label: 'Excluded' },
+  { id: 'unclear', label: 'Unclear location' },
 ];
 const REMOTE: RemotePolicy[] = ['remote', 'hybrid', 'onsite'];
 

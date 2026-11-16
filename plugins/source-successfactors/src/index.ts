@@ -50,9 +50,16 @@ export function parseClassicFeed(xml: string, b: Extract<SuccessFactorsBoard, { 
     const id = xmlChild(job, ['ReqId', 'Req-Id', 'JobReqId', 'Job-Req-Id', 'id']);
     const title = xmlChild(job, ['JobTitle', 'Job-Title', 'Title']);
     if (!id || !title) continue;
-    const city = xmlChild(job, ['City']);
-    const country = xmlChild(job, ['Country']);
-    const loc = xmlChild(job, ['Location', 'Job-Location']) ?? ([city, country].filter(Boolean).join(', ') || null);
+    // Some tenants (SAP, recorded 2026-11-16) put the location only in labelled filters:
+    // <filter8><label>Internal Posting Location</label><value>Bangalore</value></filter8>, plus Country and
+    // "Additional Locations" ("Virtual - Germany").
+    const f = classicFilters(job);
+    const city = xmlChild(job, ['City']) ?? f.get('internal posting location') ?? f.get('city') ?? f.get('location') ?? null;
+    const state = f.get('state/province') ?? f.get('state') ?? null;
+    const country = xmlChild(job, ['Country']) ?? f.get('country') ?? null;
+    const loc = xmlChild(job, ['Location', 'Job-Location']) ?? ([city, state, country].filter(Boolean).join(', ') || null);
+    const more = (f.get('additional locations') ?? '').split(/\s*[;|]\s*/).filter(Boolean);
+    const locations = [...new Set([...(loc ? [loc] : []), ...more])];
     const desc = xmlChild(job, ['Job-Description', 'JobDescription', 'ExternalJobDescription', 'Description']);
     const posted = xmlChild(job, ['Posted-Date', 'PostedDate', 'Posting-Date', 'Date']);
     const url = xmlChild(job, ['Job-Url', 'JobUrl', 'Url', 'ApplyUrl']) ?? classicJobUrl(b, id);
@@ -61,13 +68,25 @@ export function parseClassicFeed(xml: string, b: Extract<SuccessFactorsBoard, { 
       url: /^https:\/\//.test(url) ? url : classicJobUrl(b, id),
       applyUrl: /^https:\/\//.test(url) ? url : classicJobUrl(b, id),
       title: decodeEntities(title),
-      locations: loc ? [loc] : [],
+      locations,
       remotePolicy: remotePolicyFromText(loc),
       department: xmlChild(job, ['Department', 'Function']),
       descriptionHtml: desc ? sanitizeHtml(decodeEntities(desc)) : null,
       postedAt: posted && !Number.isNaN(Date.parse(posted)) ? new Date(posted) : null,
       payload: { feed: 'classic', reqId: id, location: loc },
     });
+  }
+  return out;
+}
+
+/** `<filterN><label>X</label><value>Y</value></filterN>` pairs of a classic-feed job, by lower-cased label (non-empty only). */
+export function classicFilters(job: string): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const m of job.matchAll(/<label>([\s\S]*?)<\/label>\s*<value>([\s\S]*?)<\/value>/gi)) {
+    const clean = (v: string) => decodeEntities(v.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')).trim();
+    const label = clean(m[1]!).toLowerCase();
+    const value = clean(m[2]!);
+    if (label && value && !out.has(label)) out.set(label, value);
   }
   return out;
 }

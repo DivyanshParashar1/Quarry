@@ -51,6 +51,8 @@ export interface JobDetail {
   lastSeenAt: string;
   closedAt: string | null;
   closedReason?: string | null;
+  /** Phase 25: `india`, or `unclear` (remote with no country; waiting for the user). */
+  locationScope?: 'india' | 'unclear';
   deadline?: { date: string | null; confidence: number | null; rationale: string | null; sources: string[]; inferredAt: string | null } | null;
   match: {
     profileVersion: string;

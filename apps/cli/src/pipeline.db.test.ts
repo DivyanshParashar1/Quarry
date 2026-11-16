@@ -14,11 +14,30 @@ const adminUrl = testDbAdminUrl();
 const fixture = (plugin: string, f: string) =>
   readFileSync(fileURLToPath(new URL(`../../../plugins/${plugin}/fixtures/${f}`, import.meta.url)), 'utf8');
 
+/** Phase 25: Quarry keeps India jobs only, so tests that need stored jobs move the recorded postings to Indian cities. */
+const CITIES = ['Bengaluru, India', 'Pune, India', 'Hyderabad, India', 'Chennai, India', 'Gurugram, India', 'Mumbai, India'];
+function inIndia(plugin: 'source-greenhouse' | 'source-lever', json: string): string {
+  const data = JSON.parse(json) as unknown;
+  if (plugin === 'source-lever') {
+    (data as { categories: { location?: string; allLocations?: string[] } }[]).forEach((p, i) => {
+      p.categories.location = CITIES[i % CITIES.length]!;
+      p.categories.allLocations = [CITIES[i % CITIES.length]!];
+    });
+  } else {
+    (data as { jobs: { location: { name: string }; offices?: unknown[] }[] }).jobs.forEach((j, i) => {
+      j.location = { name: CITIES[i % CITIES.length]! };
+      j.offices = [];
+    });
+  }
+  return JSON.stringify(data);
+}
+
 /** Recorded responses keyed by URL; anything else is a test failure, never a live request. */
 const routes: Record<string, { status: number; body: string }> = {
   [boardUrl('airbnb', true)]: { status: 200, body: fixture('source-greenhouse', 'airbnb-jobs.json') },
   [boardUrl('gone', true)]: { status: 404, body: fixture('source-greenhouse', 'not-found.json') },
-  [postingsUrl('leverdemo')]: { status: 200, body: fixture('source-lever', 'leverdemo-postings.json') },
+  // Airbnb as recorded: every posting is outside India. Lever moved to India.
+  [postingsUrl('leverdemo')]: { status: 200, body: inIndia('source-lever', fixture('source-lever', 'leverdemo-postings.json')) },
 };
 const fakeFetch = (async (url: URL) => {
   const r = routes[url.href];
@@ -70,19 +89,19 @@ describe.skipIf(!adminUrl)('quarry pipeline with real plugins over fixtures (pos
     const targets = await listSourceTargets(t.db);
     const first = await Promise.all(targets.map((row) => runSourceTarget(deps, row)));
     const byCo = Object.fromEntries(first.map((r) => [r.companyName, r]));
-    expect(byCo['Airbnb']).toMatchObject({ ok: true, postings: 6, jobsCreated: 6 });
-    expect(byCo['Lever Demo']).toMatchObject({ ok: true, postings: 6 });
+    expect(byCo['Airbnb']).toMatchObject({ ok: true, postings: 6, jobsCreated: 0, outsideIndia: 6 });
+    expect(byCo['Lever Demo']).toMatchObject({ ok: true, postings: 6, jobsCreated: 6, outsideIndia: 0 });
     expect(byCo['Gone Inc']).toMatchObject({ ok: false, permanent: true });
 
     const after1 = await countJobs(t.db);
-    expect(after1.rawPostings).toBe(12);
+    expect(after1.rawPostings).toBe(6);
 
     const second = await Promise.all(targets.map((row) => runSourceTarget(deps, row)));
     expect(second.reduce((a, r) => a + r.jobsCreated + r.jobsClosed, 0)).toBe(0);
     expect(await countJobs(t.db)).toEqual(after1);
 
-    const jobs = await listJobs(t.db, { company: 'airbnb' });
-    const london = jobs.find((j) => j.locations[0] === 'London, United Kingdom');
-    expect(london).toMatchObject({ title: 'Account Manager', remotePolicy: 'hybrid' });
+    expect(await listJobs(t.db, { company: 'airbnb' })).toEqual([]);
+    const jobs = await listJobs(t.db, { company: 'lever demo' });
+    expect(jobs.find((j) => j.title === 'Dentist')).toMatchObject({ locations: [expect.stringMatching(/, India$/)] });
   });
 });

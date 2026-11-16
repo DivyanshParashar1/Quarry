@@ -34,7 +34,7 @@ const taleoFx = (f: string) => readFileSync(fileURLToPath(new URL(`../../../plug
 const taleoSource: SourcePlugin = {
   manifest: { id: 'source-taleo', version: '0.0.1', stage: 'source', description: 'fake', configSchema: z.object({}), permissions: { domains: [] }, sideEffects: 'none' },
   async *fetch() {
-    yield { externalId: '41234', url: TALEO_JOB, applyUrl: TALEO_JOB, title: 'Yardspotter', locations: ['Dallas'], remotePolicy: null, department: null, descriptionHtml: '<p>y</p>', postedAt: null, payload: {} };
+    yield { externalId: '41234', url: TALEO_JOB, applyUrl: TALEO_JOB, title: 'Yardspotter', locations: ['Hyderabad, India'], remotePolicy: null, department: null, descriptionHtml: '<p>y</p>', postedAt: null, payload: {} };
   },
 };
 

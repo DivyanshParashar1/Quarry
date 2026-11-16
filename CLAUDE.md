@@ -42,6 +42,7 @@ Short, operational rules. Full context lives in `PLAN.md`.
 - `pnpm typecheck`
 - `pnpm lint`
 - `pnpm quarry companies import data/companies.seed.csv` / `pnpm quarry fetch` / `pnpm quarry jobs list`
+- India only (Phase 25): postings outside India are never stored; remote-with-no-country ones wait in `quarry jobs unclear` / dashboard "Unclear location" (`quarry jobs scope <id> india|drop`)
 - `pnpm quarry profile load` / `pnpm quarry embed` / `pnpm quarry match [--rescore]` / `pnpm quarry llm check`
 - `pnpm web:build && pnpm server` → dashboard at http://localhost:3000 (`pnpm web:dev` for Vite on :5173)
 - `pnpm --filter @quarry/llm smoke -- --provider claude-code|openrouter` — real-provider smoke test (costs money; manual only)

@@ -130,9 +130,15 @@ export const jobs = pgTable(
     /** URLs the estimate cites. */
     deadlineSources: jsonb('deadline_sources'),
     deadlineInferredAt: timestamp('deadline_inferred_at', { withTimezone: true }),
+    // Phase 25: India only. `india` jobs flow normally; `unclear` (remote, no country) wait for the user and are
+    // not embedded or matched. Jobs outside India are never stored.
+    locationScope: text('location_scope').notNull().default('india'),
+    /** Who set the scope: null = the classifier; `user` (reviewed) or `manual` (added by hand) are kept on refetch. */
+    scopeDecidedBy: text('scope_decided_by'),
   },
   (t) => ({
     fingerprintUniq: uniqueIndex('jobs_fingerprint_uniq').on(t.fingerprint),
+    scopeIdx: index('jobs_location_scope_idx').on(t.locationScope),
     companyIdx: index('jobs_company_idx').on(t.companyId),
     embeddingIdx: index('jobs_embedding_idx').using('hnsw', t.embedding.op('vector_cosine_ops')),
   }),
@@ -862,3 +868,12 @@ export const sentEmails = pgTable(
     statusIdx: index('sent_emails_status_idx').on(t.status),
   }),
 );
+
+/** Phase 25: postings the user dropped from the unclear-location bucket; ingest skips these fingerprints. */
+export const dismissedJobs = pgTable('dismissed_jobs', {
+  fingerprint: text('fingerprint').primaryKey(),
+  company: text('company').notNull(),
+  title: text('title').notNull(),
+  locations: text('locations').array().notNull().default(sql`'{}'::text[]`),
+  dismissedAt: timestamp('dismissed_at', { withTimezone: true }).notNull().defaultNow(),
+});
