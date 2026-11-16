@@ -219,6 +219,8 @@ export const profileFacts = pgTable(
     content: text('content').notNull(),
     metrics: jsonb('metrics').notNull().default(sql`'{}'::jsonb`),
     tags: text('tags').array().notNull().default(sql`'{}'::text[]`),
+    /** Optional long description (project summary) used as email context. */
+    details: text('details'),
     /** Bumped whenever content/metrics/tags change. */
     version: integer('version').notNull().default(1),
     contentHash: text('content_hash').notNull(),

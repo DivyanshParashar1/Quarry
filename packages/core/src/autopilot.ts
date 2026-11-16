@@ -131,7 +131,7 @@ export async function runAutopilot(deps: AutopilotRunDeps, opts: { limit?: numbe
     }
 
     // Already in queue or already emailed anyone at this company? Autopilot stays out.
-    const contacts = await listContacts(deps.db, { companyId: await companyIdFor(deps.db, row.id) });
+    const contacts = await listContacts(deps.db, { companyId: await companyIdFor(deps.db, row.id), peopleOnly: true });
     const openForAnyContact: ReviewItemRow[] = [];
     for (const c of contacts) {
       openForAnyContact.push(...(await openOutreachForContact(deps.db, c.id)));

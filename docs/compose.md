@@ -1,6 +1,6 @@
 # Compose and the Sent log
 
-The **Compose** tab is for writing one personal mail yourself (usually a referral ask), with help. The **Sent** tab is a log of every email Quarry has sent.
+The **Compose** tab is for writing one personal mail yourself (usually a referral ask or a direct application), with help. The **Sent** tab is a log of every email Quarry has sent.
 
 ## Compose
 
@@ -8,17 +8,45 @@ The left side is a normal mail editor: To, their name, an optional Company, Subj
 
 | Field | What it's for |
 |---|---|
-| What is it for? | Referral ask, cold intro, follow-up, thank-you, coffee chat. Sets the shape of the request. |
+| What is it for? | Referral ask, cold intro, follow-up, thank-you, coffee chat, direct application. Sets the shape of the request. |
 | What is the mail about? | Your words: the role, the req id, why you're writing. |
 | About *the receiver* | Your words about this person: who they are, how you know them, what to mention. **This is the only thing the generator knows about them.** Quarry never looks people up. |
-| Projects to mention | Tick projects from your profile (`project` facts), plus optional notes on them. |
+| About the company | What the receiver's company does. **Research company** fills it in; you can edit it or type it yourself. Drafts use at most one detail from it, where it connects to a project or the ask. |
+| Projects to mention | Tick projects from your profile (`project` facts), plus optional notes on them. A ticked project's `details` (its full summary, set in `facts.yaml` or the Profile tab) goes to the generator as background; matching and resumes ignore it. |
 | Tone, length | Formal / neutral / casual. Short (~90 words), medium (~150), full (~230). |
+
+### Research company
+
+The **Research company** box (top of the right column) takes a company name (it defaults to the recipient's Company) and up to 5 links, such as a careers page, an engineering blog post or the job posting. Quarry fetches the links itself (https only, rate-limited per host, robots.txt respected, local and private addresses refused) and gives their text to the LLM, which also runs its own web search. You get back:
+
+- a short summary, products, tech stack and recent news, written into **About the company**. Re-researching replaces it only if it is empty or still holds the previous result, so your edits survive;
+- suggested projects, each with a one-line reason and a *suggested* badge in the project list. **Select suggested** ticks exactly those;
+- the sources used, and which links couldn't be read and why.
+
+The research only reads; nothing is sent. If the configured provider has no web search (e.g. an OpenRouter model without the web plugin), the box says so and the answer rests on the model's own knowledge plus your links. `POST /api/compose/research` is the same call; `POST /api/compose/job-posting` is **Read posting**.
 
 Anything you type in the **body** before generating is treated as must-include notes. Press **Generate 2 drafts** to get two drafts side by side, each taking a different angle and with its own subject. **Use this one** puts a draft in the editor, where you can keep editing. **Regenerate this one** replaces one draft and keeps the other.
 
 After you pick a draft, your original notes are kept below the editor. They are used for any regeneration and saved in the log.
 
-The rules for the generator: it may only use what you wrote and the projects you ticked. It must not invent anything about the receiver or about you, and it must not leave placeholders such as `[Name]`.
+The rules for the generator: it may only use what you wrote, the company info and the projects you ticked. It must not invent anything about the receiver or about you, and it must not leave placeholders such as `[Name]`.
+
+### Direct application
+
+Choose **Direct application** when you're applying by email for a job you saw on a company's careers page. The mail itself is the application: it says what you're good at and what you've done, and asks to be considered. Length switches to full; you can change it.
+
+A **The job** section appears in the Generate panel, and Generate needs at least the role:
+
+- **Role**, and a **link** to the posting. **Read posting** fetches the page (same safeguards as Research company) and puts its text in the box, with no LLM call. If the page can't be read, as with many script-only careers sites, paste the description yourself.
+- The posting text is what drafts match your experience against. Its link is also read by Research company.
+
+Unlike the other purposes, a direct application also gives the generator your whole profile: `experience`, `skill`, `education` and `achievement` facts, years of experience, and your LinkedIn, GitHub and website links. It may only claim what's there, in the projects you tick, or in your notes. Attach your resume yourself, ideally one made for this job.
+
+Before sending, you're warned if no resume is attached, or if this address already got an application for the same role. **Send anyway** overrides both. The 30-day cooldown doesn't apply, so you can apply for several roles through one inbox.
+
+With **Company** filled in, a mail to a nameless inbox like `careers@` still gets reply tracking, through an `<Company> Hiring Team` contact (source `compose_application`). That contact is left out of referral fan-out, the autopilot and enrichment, so it's never asked for a referral. Without Company, there's no reply tracking.
+
+A direct application doesn't change the job's stage in the pipeline.
 
 ### Several recipients (batch)
 
@@ -31,9 +59,9 @@ Use **Add recipient** to add another person. The new recipient starts from the c
 ### Before sending
 
 - **Blocked:** To is missing or invalid; the body is empty; the person is marked bounced or do-not-contact; for a referral ask or intro, the person was already asked within the cooldown (`outreach.perContactCooldownDays`, 30 days); the Gmail sender daily limit would be exceeded; the same address appears twice in the batch.
-- **Warnings** (you can **Send anyway**): the body mentions an attachment but nothing is attached; a placeholder like `[Name]` or `{{company}}` is left; the subject is empty.
+- **Warnings** (you can **Send anyway**): the body mentions an attachment but nothing is attached; a direct application has no attachment, or repeats one to the same address for the same role; a placeholder like `[Name]` or `{{company}}` is left; the subject is empty.
 
-The cooldown can only apply if Quarry knows the person. It finds them by email address, or creates the contact when you fill in **Company**. Filling in Company also turns on reply tracking for that mail. Thank-yous, follow-ups and coffee chats don't count toward the cooldown.
+The cooldown can only apply if Quarry knows the person. It finds them by email address, or creates the contact when you fill in **Company**. Filling in Company also turns on reply tracking for that mail. Thank-yous, follow-ups, coffee chats and direct applications don't count toward the cooldown.
 
 ### Sending is the approval
 

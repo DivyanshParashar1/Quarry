@@ -11,11 +11,15 @@ import {
   composeFormSchema,
   composeProjects,
   composeRecipientInputSchema,
+  composeResearchInputSchema,
   composeSend,
   generateCompose,
+  readJobPosting,
+  researchCompany,
   reconcileScheduled,
   COMPOSE_PURPOSES,
   type OutreachDeps,
+  type PageFetcher,
 } from '@quarry/core';
 
 // Phase 24: the Compose page and the sent-mail log.
@@ -25,6 +29,8 @@ export interface ComposeRouteOptions {
   config: AppConfig;
   outreachDeps?: () => Promise<OutreachDeps>;
   llm?: () => Promise<LLMClient>;
+  /** Fetches links the user adds to "Research company" (rate-limited, robots.txt respected). */
+  pages?: () => PageFetcher;
   /** Where uploaded attachments are kept (they stay: the log points at them). */
   attachmentsDir: string;
   /** MODE=live; drives the page's "Dry run" badge. */
@@ -75,6 +81,20 @@ export function registerComposeRoutes(app: FastifyInstance, o: ComposeRouteOptio
     if (!o.llm) return reply.status(503).send({ error: 'unavailable', message: 'no LLM configured' });
     const llm = await o.llm();
     return generateCompose(llm, await getActiveProfile(db), { form: b.form, recipient: b.recipient, count: b.count, keep: b.keep });
+  });
+
+  // Read-only: web search plus the user's links; suggests which projects to tick.
+  app.post('/api/compose/research', async (req, reply) => {
+    const input = composeResearchInputSchema.parse(req.body ?? {});
+    if (!o.llm) return reply.status(503).send({ error: 'unavailable', message: 'no LLM configured' });
+    return researchCompany(await o.llm(), o.pages?.(), await getActiveProfile(db), input);
+  });
+
+  // Read-only: fetches one posting the same way (no LLM); the form shows the text to check or replace.
+  app.post('/api/compose/job-posting', async (req, reply) => {
+    const { url } = z.object({ url: z.string().trim().min(1).max(2000) }).strict().parse(req.body ?? {});
+    if (!o.pages) return reply.status(503).send({ error: 'unavailable', message: 'link fetching is not configured on this server' });
+    return readJobPosting(o.pages(), url);
   });
 
   app.post('/api/compose/attachments', async (req, reply) => {

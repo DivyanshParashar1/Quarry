@@ -127,6 +127,8 @@ describe.skipIf(!adminUrl)('API coverage (every route, postgres)', () => {
     // Phase 24: Compose + the sent-mail log
     { route: 'GET /api/compose/context', url: () => '/api/compose/context', expect: [200] },
     { route: 'POST /api/compose/generate', url: () => '/api/compose/generate', body: () => ({ form: {}, recipient: {} }), expect: [503] },
+    { route: 'POST /api/compose/research', url: () => '/api/compose/research', body: () => ({ company: 'Razorpay' }), expect: [503] },
+    { route: 'POST /api/compose/job-posting', url: () => '/api/compose/job-posting', body: () => ({ url: 'https://acme.example/jobs/1' }), expect: [200, 503] },
     { route: 'POST /api/compose/attachments', url: () => '/api/compose/attachments', body: () => ({}), expect: [400, 406, 415] },
     { route: 'GET /api/compose/apps-script', url: () => '/api/compose/apps-script', expect: [200] },
     { route: 'POST /api/compose/send', url: () => '/api/compose/send', body: () => ({ form: {}, recipients: [{ to: 'a@b.co', subject: 's', body: 'b' }] }), expect: [503] },

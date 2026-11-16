@@ -47,10 +47,15 @@ export function upsertFactInFile(
   seq.flow = false;
   const idx = seq.items.findIndex((it) => isMap(it) && it.get('id') === fact.id);
   const current = idx >= 0 ? ((seq.items[idx] as YAMLMap).toJSON() as Record<string, unknown>) : {};
-  const merged = factSchema.parse({ ...current, ...stripUndefined(fact) });
+  // An empty `details` removes it (the dashboard clears the field this way).
+  const clearDetails = fact.details !== undefined && !fact.details.trim();
+  const patch = stripUndefined({ ...fact, details: clearDetails ? undefined : fact.details });
+  if (clearDetails) delete current.details;
+  const merged = factSchema.parse({ ...current, ...patch });
   if (idx >= 0) {
     const node = seq.items[idx] as YAMLMap;
-    for (const [k, v] of Object.entries(stripUndefined(fact))) node.set(k, doc.createNode(v));
+    if (clearDetails) node.delete('details');
+    for (const [k, v] of Object.entries(patch)) node.set(k, doc.createNode(v));
   } else {
     seq.add(doc.createNode(merged));
   }

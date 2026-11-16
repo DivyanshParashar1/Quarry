@@ -14,6 +14,11 @@ export const factSchema = z
     content: z.string().trim().min(1),
     metrics: z.record(z.union([z.string(), z.number(), z.boolean()])).default({}),
     tags: z.array(z.string()).default([]),
+    /**
+     * Longer free-text description (e.g. a project's full summary). Not used for
+     * matching or tailoring; Compose passes it to the LLM as context for emails.
+     */
+    details: z.string().trim().min(1).optional(),
   })
   .strict();
 export type ProfileFact = z.infer<typeof factSchema>;
@@ -157,13 +162,16 @@ export interface Profile {
 export function profileVersion(facts: ProfileFact[], preferences: Preferences): string {
   // Applicant details don't affect matching; leave them out so editing them doesn't force a re-match.
   const { application: _a, ...matching } = preferences;
-  const canonical = JSON.stringify({ facts: [...facts].sort((a, b) => a.id.localeCompare(b.id)), preferences: matching }, sortKeys);
+  // Fact details are email context only, so they're left out too.
+  const sorted = [...facts].sort((a, b) => a.id.localeCompare(b.id)).map(({ details: _d, ...f }) => f);
+  const canonical = JSON.stringify({ facts: sorted, preferences: matching }, sortKeys);
   return createHash('sha256').update(canonical).digest('hex').slice(0, 16);
 }
 
 export function factHash(f: ProfileFact): string {
+  // `details` only joins the hash when set, so facts without it keep their old hash.
   return createHash('sha256')
-    .update(JSON.stringify({ kind: f.kind, content: f.content, metrics: f.metrics, tags: f.tags }, sortKeys))
+    .update(JSON.stringify({ kind: f.kind, content: f.content, metrics: f.metrics, tags: f.tags, ...(f.details ? { details: f.details } : {}) }, sortKeys))
     .digest('hex');
 }
 

@@ -239,6 +239,7 @@ export interface ProfileFact {
   content: string;
   metrics: Record<string, string | number | boolean>;
   tags: string[];
+  details?: string;
 }
 
 export interface Preferences {
@@ -752,14 +753,14 @@ export interface BankAnswer {
 // Phase 24: Compose + the sent-mail log
 // ---------------------------------------------------------------------------
 
-export type ComposePurpose = 'referral' | 'intro' | 'followup' | 'thanks' | 'chat';
+export type ComposePurpose = 'referral' | 'intro' | 'followup' | 'thanks' | 'chat' | 'apply';
 
 export interface ComposeContext {
   mode: 'live' | 'dry_run';
   gmail: { connected: boolean; address: string | null };
   signature: string;
   purposes: ComposePurpose[];
-  projects: Array<{ id: string; content: string; tags: string[] }>;
+  projects: Array<{ id: string; content: string; tags: string[]; details?: string }>;
   cooldownDays: number;
 }
 
@@ -768,8 +769,37 @@ export interface ComposeForm {
   about: string;
   projectIds: string[];
   projectNotes: string;
+  /** What the receiver's company does (from "Research company", editable). */
+  companyInfo: string;
+  /** Direct application: the job title, the posting's link and its text. */
+  role: string;
+  jobLink: string;
+  jobPosting: string;
   tone: 'formal' | 'neutral' | 'casual';
   length: 'short' | 'medium' | 'full';
+}
+
+/** POST /api/compose/job-posting: the posting's text, or why it couldn't be read. */
+export interface ComposeJobPosting {
+  url: string;
+  ok: boolean;
+  error?: string;
+  text?: string;
+}
+
+/** POST /api/compose/research: web search + the user's links; suggests projects to tick. */
+export interface ComposeResearch {
+  company: string;
+  summary: string;
+  products: string[];
+  techStack: string[];
+  recentNews: string[];
+  suggestedProjects: Array<{ id: string; reason: string }>;
+  sources: string[];
+  searched: boolean;
+  links: Array<{ url: string; ok: boolean; error?: string }>;
+  companyInfo: string;
+  model: string;
 }
 
 export interface ComposeVariant {

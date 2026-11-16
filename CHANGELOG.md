@@ -579,3 +579,10 @@ emails or LinkedIn actions. Those parts wait for the user (listed below).
 - **Sent log** (`sent_emails`, migration `0020`, backfilled from past live sends): every send outcome from compose, outreach, referral asks and follow-ups, with recipient, body, attachments (size + sha256 + kept file), Gmail ids, reply state, and for compose the full input (form, receiver info, notes, both drafts, the pick, whether it was edited). **Sent tab** with filters, search, detail view, attachment download, and Cancel for scheduled mails.
 - Cooldown: compose mails with purpose `referral` or `intro` count as first contacts; thank-yous, follow-ups and chats don't.
 - No new dependencies.
+
+## [Unreleased] — Compose: direct application
+
+- **Direct application** purpose on the Compose tab: a mail that is itself the application for a job seen on a careers page. Takes the role, a link and the posting text (**Read posting**, `POST /api/compose/job-posting`, no LLM; or paste it), and gives the generator the profile's experience, skills, education and achievements on top of the ticked projects.
+- Checks: warns on no resume attached and on a repeat application to the same address for the same role. No cooldown.
+- Reply tracking for nameless inboxes: a `<Company> Hiring Team` contact (source `compose_application`), left out of fan-out, autopilot and enrichment via `listContacts({ peopleOnly: true })`.
+- No new dependencies, no migration.

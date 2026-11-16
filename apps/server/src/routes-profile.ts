@@ -25,7 +25,8 @@ export interface ProfileRouteOptions {
   llm?: () => Promise<LLMClient>;
 }
 
-const FactUpdate = factSchema.omit({ id: true }).partial();
+// `details: ""` clears the field.
+const FactUpdate = factSchema.omit({ id: true, details: true }).partial().extend({ details: z.string().optional() });
 const factBody = factSchema;
 
 export function registerProfileRoutes(app: FastifyInstance, o: ProfileRouteOptions): void {

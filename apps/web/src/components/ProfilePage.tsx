@@ -106,13 +106,15 @@ function FactCard({ fact, onChanged }: { fact: ProfileFact; onChanged: () => voi
   const [content, setContent] = useState(fact.content);
   const [tags, setTags] = useState(fact.tags.join(', '));
   const [metrics, setMetrics] = useState(JSON.stringify(fact.metrics));
+  const [details, setDetails] = useState(fact.details ?? '');
   const [err, setErr] = useState<string | null>(null);
 
   useEffect(() => {
     setContent(fact.content);
     setTags(fact.tags.join(', '));
     setMetrics(JSON.stringify(fact.metrics));
-  }, [fact.id, fact.content, fact.tags, fact.metrics]);
+    setDetails(fact.details ?? '');
+  }, [fact.id, fact.content, fact.tags, fact.metrics, fact.details]);
 
   const save = useMutation({
     mutationFn: () => {
@@ -126,6 +128,7 @@ function FactCard({ fact, onChanged }: { fact: ProfileFact; onChanged: () => voi
         content: content.trim(),
         tags: tags.split(',').map((t) => t.trim()).filter(Boolean),
         metrics: parsedMetrics,
+        details: details.trim(),
       });
     },
     onSuccess: () => {
@@ -170,6 +173,12 @@ function FactCard({ fact, onChanged }: { fact: ProfileFact; onChanged: () => voi
           <Input value={metrics} onChange={(e) => setMetrics(e.currentTarget.value)} placeholder='{"users": 10000}' />
         </label>
       </div>
+      {fact.kind === 'project' && (
+        <label className="flex flex-col gap-1 text-xs">
+          <span className="text-muted-foreground">Details (full summary; Compose uses it as email context, not used on resumes)</span>
+          <Textarea value={details} onChange={(e) => setDetails(e.currentTarget.value)} rows={4} />
+        </label>
+      )}
       {err && <p className="text-xs text-red-600">{err}</p>}
       <div className="flex items-center justify-end gap-2">
         <Button size="sm" onClick={() => save.mutate()} disabled={save.isPending}>

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseAppConfig } from '@quarry/shared';
 import { fakeGmail } from '@quarry/plugin-sdk/testing';
-import { createReviewItem, getReviewItem, listSentEmails, listThreads, sql, transitionReviewItem, upsertCompany, upsertContact } from '@quarry/db';
+import { createReviewItem, getReviewItem, listContacts, listSentEmails, listThreads, sql, transitionReviewItem, upsertCompany, upsertContact } from '@quarry/db';
 import { createTestDb, testDbAdminUrl, type TestDb } from '@quarry/db/testing';
 import { createFakeProvider, createLLMClient } from '@quarry/llm';
 import actor from '@quarry/actor-gmail-outreach';
@@ -155,6 +155,39 @@ describe.skipIf(!adminUrl)('compose + sent-mail log (postgres)', () => {
   it('a past schedule time is refused', async () => {
     const r = await composeSend(deps, { form, recipients: [recipient()], sendAt: '2026-10-28T00:00:00Z' });
     expect(r.results[0]).toMatchObject({ status: 'blocked', blocking: ['The scheduled time is in the past'] });
+  });
+
+  describe('direct application', () => {
+    const apply = { ...form, purpose: 'apply', role: 'Backend Engineer', jobLink: 'https://acme.com/jobs/1', jobPosting: 'Own payments.' };
+    const resume = { filename: 'resume.pdf', contentType: 'application/pdf', path: pdf, resumeVariantId: null };
+    const inbox = (over: Record<string, unknown> = {}) =>
+      recipient({ to: 'careers@acme.com', toName: '', receiverInfo: '', subject: 'Backend Engineer application', body: 'Hi, I am applying for the Backend Engineer role. Resume attached.', variants: [], chosenVariant: null, notes: '', attachments: [resume], ...over });
+
+    it('sends to a nameless inbox with reply tracking, but the inbox is never a person to ask', async () => {
+      const r = await composeSend(deps, { form: apply, recipients: [inbox()] });
+      expect(r.results).toMatchObject([{ status: 'sent' }]);
+      expect(gmail.sent()).toHaveLength(1);
+      expect(await listThreads(t.db)).toHaveLength(1);
+      const all = await listContacts(t.db);
+      expect(all).toMatchObject([{ name: 'Acme Hiring Team', source: 'compose_application', email: 'careers@acme.com' }]);
+      expect(await listContacts(t.db, { peopleOnly: true })).toEqual([]);
+    });
+
+    it('warns before a resume-less application and before applying twice for the same role', async () => {
+      const bare = await composeSend(deps, { form: apply, recipients: [inbox({ attachments: [] })] });
+      expect(bare.results).toMatchObject([{ status: 'warnings', warnings: ['This is an application but no resume is attached'] }]);
+      expect(gmail.sent()).toHaveLength(0);
+
+      await composeSend(deps, { form: apply, recipients: [inbox()] });
+      const again = await composeSend(deps, { form: apply, recipients: [inbox()] });
+      expect(again.results[0]!.status).toBe('warnings');
+      expect(again.results[0]!.warnings[0]).toMatch(/already applied to careers@acme.com for Backend Engineer/);
+      expect(gmail.sent()).toHaveLength(1);
+
+      // A different role at the same inbox is a new application, with no cooldown.
+      const other = await composeSend(deps, { form: { ...apply, role: 'Platform Engineer' }, recipients: [inbox()] });
+      expect(other.results).toMatchObject([{ status: 'sent' }]);
+    });
   });
 
   it('outreach sent by the send tick lands in the log too', async () => {

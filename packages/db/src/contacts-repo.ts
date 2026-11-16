@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, ilike, isNotNull, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, ilike, isNotNull, ne, sql, type SQL } from 'drizzle-orm';
 import type { DB } from './client.js';
 import { companies, contactImports, contacts } from './schema.js';
 
@@ -98,14 +98,18 @@ export interface ContactListRow extends ContactRow {
   companyName: string;
 }
 
+/** Compose direct applications: an inbox like careers@. Tracked for replies, never a person to ask or enrich. */
+export const SHARED_INBOX_CONTACT_SOURCE = 'compose_application';
+
 export async function listContacts(
   db: DB,
-  f: { companyId?: string; company?: string; withEmail?: boolean } = {},
+  f: { companyId?: string; company?: string; withEmail?: boolean; peopleOnly?: boolean } = {},
 ): Promise<ContactListRow[]> {
   const conds: SQL[] = [];
   if (f.companyId) conds.push(eq(contacts.companyId, f.companyId));
   if (f.company) conds.push(ilike(companies.name, `%${f.company}%`));
   if (f.withEmail) conds.push(isNotNull(contacts.email));
+  if (f.peopleOnly) conds.push(ne(contacts.source, SHARED_INBOX_CONTACT_SOURCE));
   const rows = await db
     .select({ c: contacts, companyName: companies.name })
     .from(contacts)

@@ -52,6 +52,7 @@ export async function syncProfile(db: DB, input: ProfileSyncInput): Promise<Prof
           content: f.content,
           metrics: f.metrics,
           tags: f.tags,
+          details: f.details ?? null,
           contentHash: f.contentHash,
         });
         res.factsCreated++;
@@ -64,6 +65,7 @@ export async function syncProfile(db: DB, input: ProfileSyncInput): Promise<Prof
             content: f.content,
             metrics: f.metrics,
             tags: f.tags,
+            details: f.details ?? null,
             contentHash: f.contentHash,
             retiredAt: null,
             updatedAt: new Date(),
@@ -111,6 +113,7 @@ export async function getActiveProfile(db: DB): Promise<Profile | null> {
       content: f.content,
       metrics: f.metrics as ProfileFact['metrics'],
       tags: f.tags,
+      ...(f.details ? { details: f.details } : {}),
     })),
     summary: snap.summary,
     embedding: snap.embedding,

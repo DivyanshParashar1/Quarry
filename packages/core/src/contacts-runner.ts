@@ -49,7 +49,7 @@ export function toCompanyRef(c: CompanyRow, contacts: ContactRow[]): Company {
 export async function loadCompanyRef(db: DB, companyId: string): Promise<Company | null> {
   const c = await getCompany(db, companyId);
   if (!c) return null;
-  return toCompanyRef(c, await listContacts(db, { companyId }));
+  return toCompanyRef(c, await listContacts(db, { companyId, peopleOnly: true }));
 }
 
 export interface EnrichDeps extends Omit<ContextDeps, 'signal' | 'log'> {
@@ -80,7 +80,7 @@ export async function enrichContacts(
 ): Promise<CompanyEnrichSummary[]> {
   const pluginId = opts.pluginId ?? 'enricher-contacts-pattern';
   const loaded = deps.registry.enricher(pluginId);
-  const all = await listContacts(deps.db, opts.companyId ? { companyId: opts.companyId } : {});
+  const all = await listContacts(deps.db, { ...(opts.companyId ? { companyId: opts.companyId } : {}), peopleOnly: true });
   const companyIds = [...new Set(all.map((c) => c.companyId))];
   const out: CompanyEnrichSummary[] = [];
 

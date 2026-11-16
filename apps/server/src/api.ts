@@ -247,6 +247,7 @@ export async function buildApi(opts: ApiOptions): Promise<FastifyInstance> {
     config: opts.config ?? parseAppConfig({}),
     ...(opts.outreachDeps ? { outreachDeps: opts.outreachDeps } : {}),
     ...(opts.llm ? { llm: opts.llm } : {}),
+    ...(opts.pages ? { pages: opts.pages } : {}),
     attachmentsDir: opts.composeAttachmentsDir ?? 'data/compose-attachments',
     live: !!opts.live,
   });
@@ -303,10 +304,15 @@ export async function buildApi(opts: ApiOptions): Promise<FastifyInstance> {
   app.all('/api/*', async (_req, reply) => reply.status(404).send({ error: 'not_found' }));
 
   if (opts.webDir && existsSync(opts.webDir)) {
-    await app.register(fastifyStatic, { root: opts.webDir, wildcard: false });
-    // SPA fallback: every non-API GET serves index.html.
+    // wildcard: files are looked up per request, so a `pnpm web:build` while the
+    // server runs (new hashed bundle names) is picked up without a restart.
+    await app.register(fastifyStatic, { root: opts.webDir, wildcard: true });
+    // SPA fallback: every other non-API GET serves index.html. A missing bundle
+    // must 404, not get index.html (the browser rejects HTML as a script: white screen).
     app.setNotFoundHandler((req, reply) =>
-      req.method === 'GET' && !req.url.startsWith('/api/') ? reply.sendFile('index.html') : reply.status(404).send({ error: 'not_found' }),
+      req.method === 'GET' && !req.url.startsWith('/api/') && !req.url.startsWith('/assets/')
+        ? reply.sendFile('index.html')
+        : reply.status(404).send({ error: 'not_found' }),
     );
   }
   return app;

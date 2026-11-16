@@ -184,7 +184,7 @@ export async function fanOutReferrals(deps: FanOutDeps, jobId: string, opts: { c
   if (wanted <= 0) return { ...res, batch: (await refreshBatchCounts(db, batch.id)) ?? batch };
 
   const eligible = async () => {
-    const all = (await listContacts(db, { companyId: job.companyId })).filter((c) => c.status === 'active' && !inBatch.has(c.id));
+    const all = (await listContacts(db, { companyId: job.companyId, peopleOnly: true })).filter((c) => c.status === 'active' && !inBatch.has(c.id));
     const cooled = await contactsAskedSince(db, all.map((c) => c.id), new Date(now.getTime() - policy.perContactCooldownDays * DAY));
     return { all, usable: all.filter((c) => !cooled.has(c.id) && channelFor(c, policy.referralMinEmailConfidence)), cooled };
   };

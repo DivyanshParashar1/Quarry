@@ -43,6 +43,9 @@ describe('profile files', () => {
     expect(profileVersion([a, b], prefs)).toBe(profileVersion([b, a], prefs));
     expect(profileVersion([a, b], prefs)).not.toBe(profileVersion([a, { ...b, content: 'Built Y' }], prefs));
     expect(factHash(a)).not.toBe(factHash({ ...a, tags: ['x'] }));
+    // details are email context: they change the fact's hash (so the DB row updates) but not the matching version
+    expect(profileVersion([a, { ...b, details: 'Long summary' }], prefs)).toBe(profileVersion([a, b], prefs));
+    expect(factHash({ ...b, details: 'Long summary' })).not.toBe(factHash(b));
     expect(profileSummary([a, b], prefs)).toMatch(/^Target roles: Backend Engineer\.\nTech stack: Go\.\nSkills: Go\.\nBuilt X$/);
   });
 });
@@ -62,6 +65,10 @@ describe('upsertFactInFile', () => {
       ['skill-go', 'Go (3 years)'],
       ['proj-x', 'Built X'],
     ]);
+    expect(upsertFactInFile(f, { id: 'proj-x', details: 'Full summary' }).fact.details).toBe('Full summary');
+    expect(readProfileDir(d).facts.find((x) => x.id === 'proj-x')?.details).toBe('Full summary');
+    expect(upsertFactInFile(f, { id: 'proj-x', details: '' }).fact.details).toBeUndefined(); // empty clears it
+    expect(readFileSync(f, 'utf8')).not.toContain('details');
     expect(() => upsertFactInFile(f, { id: 'new-one', content: 'no kind' })).toThrow();
     expect(() => upsertFactInFile(join(d, 'empty.yaml'), { id: 'Bad Id', kind: 'skill', content: 'x' })).toThrow();
   });
