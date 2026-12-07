@@ -16,6 +16,7 @@ Start with the [project README](../README.md) for what Quarry is and a quick sta
 9. [Autopilot](autopilot.md) — the per-job state machine, sweeper, deadlines
 10. [Orchestrator](orchestrator.md) — health checks, incidents, notifications
 11. [Chatbot](chatbot.md) — the dashboard Chat tab
+12. [Onboarding](onboarding.md) — turn your resumes and GitHub links into your `resume/` folder
 
 ## Reference
 

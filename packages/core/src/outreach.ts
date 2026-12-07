@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
+import { inWindow, nextWindowOpen, pacingPolicyFrom } from './pacing.js';
 import { QuarryError, type AppConfig, type Logger } from '@quarry/shared';
 import {
   emailDraftPatchSchema,
@@ -15,6 +16,7 @@ import {
   type EmailAttachment,
   type EmailDraft,
   type EmailSendResult,
+  type GmailHandle,
   type GmailTrackEvent,
   type Job,
   type OutreachActionInput,
@@ -54,6 +56,7 @@ import {
   restartAction,
   recordEmailBounce,
   recordSentEmail,
+  sentEmailForReviewItem,
   setState,
   threadsByGmailIds,
   threadsDueForFollowup,
@@ -74,6 +77,7 @@ import { loadCompanyRef } from './contacts-runner.js';
 import { emitStage } from './triggers.js';
 import { rememberAnswers } from './answers.js';
 import { buildContext, type ContextDeps, type PluginRegistry } from './plugins.js';
+import type { GmailAccounts } from './gmail-accounts.js';
 
 // Outreach engine (PLAN.md §8 Phase 3, §9 safety rules):
 //   draft (actor.prepare, no side effects) -> review_items(pending)
@@ -120,6 +124,47 @@ export interface OutreachDeps extends Omit<ContextDeps, 'signal' | 'log'> {
   policy: OutreachPolicy;
   now?: () => Date;
   random?: () => number;
+  /**
+   * Every connected Gmail account. `gmail` stays the default account (what
+   * new outreach sends from); compose picks an account, a follow-up goes from
+   * the account that sent the first mail, and tracking reads all of them.
+   */
+  gmailAccounts?: GmailAccounts;
+}
+
+/**
+ * The Gmail handle for a logged sender address. A recorded address must match
+ * a connected account exactly (never silently another account); a row with no
+ * address predates multi-account and belongs to the default account.
+ */
+export function gmailForSender(deps: Pick<OutreachDeps, 'gmail' | 'gmailAccounts'>, from: string | null | undefined): GmailHandle | undefined {
+  if (deps.gmailAccounts) return from ? deps.gmailAccounts.byAddress(from) : (deps.gmailAccounts.default() ?? deps.gmail);
+  const g = deps.gmail;
+  if (!g || !from) return g;
+  return g.address.trim().toLowerCase() === from.trim().toLowerCase() ? g : undefined;
+}
+
+/** Every connected account as one read handle (tracking, alerts, verification codes). */
+export function gmailReader(deps: Pick<OutreachDeps, 'gmail' | 'gmailAccounts'>): GmailHandle | undefined {
+  return deps.gmailAccounts?.reader() ?? deps.gmail;
+}
+
+/**
+ * Which account sends this item: a compose mail goes from the account it was
+ * logged with, a follow-up from the account that sent the thread's first mail,
+ * anything else from the default account.
+ */
+async function senderForItem(deps: OutreachDeps, item: ReviewItemRow): Promise<{ gmail: GmailHandle | undefined; problem: string | null }> {
+  let from: string | null = null;
+  if (item.kind === 'compose') {
+    from = (await sentEmailForReviewItem(deps.db, item.id))?.fromAddress ?? null;
+  } else if (item.threadId) {
+    const t = await getThread(deps.db, item.threadId);
+    from = t?.reviewItemId ? ((await sentEmailForReviewItem(deps.db, t.reviewItemId))?.fromAddress ?? null) : null;
+  }
+  if (!from) return { gmail: deps.gmail, problem: null };
+  const gmail = gmailForSender(deps, from);
+  return gmail ? { gmail, problem: null } : { gmail: undefined, problem: `the Gmail account ${from} this mail goes out from is not connected; run \`quarry gmail auth ${from}\`` };
 }
 
 // ---------------------------------------------------------------------------
@@ -432,9 +477,22 @@ export async function runSendTick(deps: OutreachDeps): Promise<SendTickResult> {
     requireGmail(deps.gmail);
     const nextAt = await getState<string>(deps.db, STATE_NEXT_SEND);
     if (nextAt && now < new Date(nextAt)) return { ...out, waitingUntil: new Date(nextAt) };
+    // Deliverability: the fan-out obeys the same hard window and hourly ceiling
+    // as a paced compose batch — no sends at night, on a weekend, or in bursts.
+    const pacing = deps.policy.pacing;
+    if (pacing.enabled) {
+      const p = pacingPolicyFrom(deps.policy);
+      if (!inWindow(now, p)) return { ...out, waitingUntil: nextWindowOpen(now, p) };
+      const lastHour = await liveSendsSince(deps.db, OUTREACH_ACTOR, new Date(now.getTime() - 3_600_000));
+      if (lastHour >= pacing.maxPerHour) return { ...out, waitingUntil: new Date(now.getTime() + 10 * 60_000) };
+    }
     out.sentLast24h = await liveSendsSince(deps.db, OUTREACH_ACTOR, new Date(now.getTime() - DAY));
-    // The optional product cap (off by default) and the sender's technical limit.
-    const limit = Math.min(deps.policy.dailyCap ?? Infinity, deps.policy.senderDailyLimit);
+    // The optional product cap (off by default), the pacing cap, and the sender's technical limit.
+    const limit = Math.min(
+      deps.policy.dailyCap ?? Infinity,
+      pacing.enabled ? pacing.maxPerDay : Infinity,
+      deps.policy.senderDailyLimit,
+    );
     if (out.sentLast24h >= limit) return { ...out, dailyCapReached: true };
 
     for (const item of due) {
@@ -465,7 +523,8 @@ export async function runSendTick(deps: OutreachDeps): Promise<SendTickResult> {
       const outcome = await executeOne(deps, fresh, false, now);
       out.outcomes.push(outcome);
       if (outcome.ok) {
-        const [lo, hi] = deps.policy.spacingMinutes;
+        // When pacing is on it owns the gap, so there is one source of truth.
+        const [lo, hi] = deps.policy.pacing.enabled ? deps.policy.pacing.gapMinutes : deps.policy.spacingMinutes;
         const gap = (lo + (deps.random?.() ?? Math.random()) * (hi - lo)) * 60_000;
         await setState(deps.db, STATE_NEXT_SEND, new Date(now.getTime() + gap).toISOString());
         out.sentLast24h++;
@@ -496,9 +555,12 @@ async function executeOne(deps: OutreachDeps, item: ReviewItemRow, dryRun: boole
 
   const actor = deps.registry.actor(item.pluginId);
   const log = deps.log.child({ plugin: item.pluginId, reviewItemId: item.id });
-  const ctx = buildContext(actor, { ...deps, dryRun, log, signal: AbortSignal.timeout(2 * 60_000) });
+  const sender = await senderForItem(deps, item);
+  const { gmail: _default, ...rest } = deps;
+  const ctx = buildContext(actor, { ...rest, ...(sender.gmail ? { gmail: sender.gmail } : {}), dryRun, log, signal: AbortSignal.timeout(2 * 60_000) });
   if (!isCoreApproved(approved)) throw new Error('refusing to execute a draft the core did not approve');
   try {
+    if (sender.problem && !dryRun) throw new Error(sender.problem);
     const result = (await actor.plugin.execute(ctx, approved, key)) as EmailSendResult;
     await finishAction(db, claim.action.id, { status: 'succeeded', result, at: now });
     if (dryRun) {
@@ -764,7 +826,9 @@ export async function pollTracker(deps: OutreachDeps, opts: { pluginId?: string;
   // Overlap by an hour: Gmail's after: is coarse, and re-seeing a message is harmless.
   const since = opts.since ?? (cursor ? new Date(new Date(cursor).getTime() - 3600_000) : new Date(now.getTime() - 30 * DAY));
   const log = deps.log.child({ plugin: tracker.manifest.id });
-  const ctx = buildContext(tracker, { ...deps, log, signal: AbortSignal.timeout(5 * 60_000) });
+  // Replies and bounces land in whichever account sent the mail: read them all.
+  const reader = gmailReader(deps);
+  const ctx = buildContext(tracker, { ...deps, ...(reader ? { gmail: reader } : {}), log, signal: AbortSignal.timeout(5 * 60_000) });
 
   const events: GmailTrackEvent[] = [];
   for await (const e of tracker.plugin.poll(ctx, since)) events.push(e as GmailTrackEvent);

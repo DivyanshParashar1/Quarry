@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises';
+import { basename } from 'node:path';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
@@ -309,6 +311,60 @@ export function createQuarryMcp(api: ApiClient, opts: { version?: string } = {})
   );
 
   server.registerTool(
+    'find_companies',
+    {
+      title: 'Find companies (company universe)',
+      description:
+        'Query every company with an office in India that may employ engineers (GLEIF register + YC, Wikipedia unicorns/IT companies, VC portfolios, GCC directory, and companies Quarry already tracks), whether or not it is hiring. ' +
+        'tech: likely (IT industry code, a tech list, or a job board in Quarry) | possible (foreign-owned, R&D/electronics/telecom code, or a non-tech list entry) | unknown. ' +
+        'segments: gcc, mnc (Indian entity of a foreign company), big-tech, startup, funded, unicorn, listed, it-services. ' +
+        'lists: gleif, yc, wikipedia:unicorns, wikipedia:it, gcc-journal, vc:<name> ("vc:" matches every VC list). hqCountry: IN | foreign | ISO-2. ' +
+        'Returns total and a page of rows (id, name, domain, segments, cities, founded year, industry, investors, open jobs, contacts, priority).',
+      inputSchema: {
+        q: z.string().optional().describe('Name, domain or registered legal name contains'),
+        tech: z.array(z.enum(['likely', 'possible', 'unknown'])).optional().describe('Default: any'),
+        segments: z.array(z.string()).optional(),
+        segmentsAll: z.boolean().optional().describe('Require every segment (default: any of them)'),
+        cities: z.array(z.string()).optional().describe('Indian cities, e.g. Bengaluru, Pune, Gurugram'),
+        states: z.array(z.string()).optional(),
+        lists: z.array(z.string()).optional(),
+        investors: z.array(z.string()).optional().describe('e.g. "Peak XV", "Y Combinator"'),
+        industry: z.array(z.string()).optional(),
+        hqCountry: z.string().optional(),
+        listed: z.boolean().optional(),
+        foundedFrom: z.number().int().optional(),
+        foundedTo: z.number().int().optional(),
+        sizeBands: z.array(z.enum(['1-50', '51-200', '201-1000', '1001-5000', '5000+'])).optional(),
+        priority: z.array(z.enum(['high', 'normal', 'low', 'none'])).optional(),
+        hasJobs: z.boolean().optional().describe('Has open India jobs in Quarry'),
+        hasContacts: z.boolean().optional(),
+        sort: z.enum(['name', 'founded', 'jobs', 'recent']).default('name'),
+        limit: z.number().int().min(1).max(200).default(50),
+        offset: z.number().int().min(0).default(0),
+      },
+      annotations: readOnly,
+    },
+    (a) =>
+      run(() =>
+        api.get(
+          '/api/universe/companies',
+          Object.fromEntries(Object.entries(a).filter(([, v]) => v !== undefined).map(([k, v]) => [k, Array.isArray(v) ? v.join(',') : typeof v === 'boolean' ? String(v) : v])) as Record<string, string | number>,
+        ),
+      ),
+  );
+
+  server.registerTool(
+    'get_company',
+    {
+      title: 'Get company',
+      description: 'One company from the universe: metadata, why it counts as tech, registered legal entities (CIN, parent), the lists that name it, job boards, open jobs and contact counts.',
+      inputSchema: { id: z.string().uuid() },
+      annotations: readOnly,
+    },
+    ({ id }) => run(() => api.get(`/api/companies/${id}`)),
+  );
+
+  server.registerTool(
     'tag_company',
     {
       title: 'Tag or exclude a company',
@@ -440,6 +496,29 @@ export function createQuarryMcp(api: ApiClient, opts: { version?: string } = {})
   );
 
   server.registerTool(
+    'list_gmail_accounts',
+    {
+      title: 'List Gmail accounts',
+      description:
+        "The user's connected Gmail accounts (alias user1/user2/…, address, connected or the error, which one is the default sender) with today's sent and scheduled counts per account. Read-only; tokens are never exposed. Accounts are added with `quarry gmail auth` by the user.",
+      annotations: readOnly,
+    },
+    () => run(() => api.get('/api/gmail/accounts')),
+  );
+
+  server.registerTool(
+    'list_standby',
+    {
+      title: 'List standby and bounced mails',
+      description:
+        'Bounce backfill: the standby pool (pre-approved compose mails that are scheduled only when another mail bounces; standbyForDomain / standbyRank give the order) or, with status "bounced", compose mails that bounced (bounceReason, bouncedAt, replacedByTo). Read-only.',
+      inputSchema: { status: z.enum(['standby', 'bounced']).default('standby'), limit: z.number().int().min(1).max(200).default(50) },
+      annotations: readOnly,
+    },
+    (a) => run(() => api.get('/api/sent-emails', { status: a.status, limit: a.limit })),
+  );
+
+  server.registerTool(
     'resolve_incident',
     {
       title: 'Resolve an incident',
@@ -479,6 +558,55 @@ export function createQuarryMcp(api: ApiClient, opts: { version?: string } = {})
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     (args) => run(() => api.send('POST', '/api/jobs', args)),
+  );
+
+  server.registerTool(
+    'onboarding_start',
+    {
+      title: 'Start onboarding',
+      description:
+        "Turn the user's resumes, GitHub links and a few lines about them into their resume/ content (the Set up flow). The LLM drafts the heading, education, jobs and projects from the sources; anything the sources do not back is left out and listed in `dropped`. The result is only staged (data/onboarding/<id>/): show the user the projects, experience and dropped items, ask which to keep, and only then call onboarding_apply. Never invent or fill in facts yourself.",
+      inputSchema: {
+        about: z.string().default('').describe('Name, target roles, cities, in the user\'s words'),
+        links: z.array(z.string()).default([]).describe('GitHub repo URLs, a GitHub profile URL (its 8 newest non-fork repos), or other links (only recorded)'),
+        files: z.array(z.string()).default([]).describe('Local paths of resumes: .pdf, .tex, .txt or .md'),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+    },
+    (a) =>
+      run(async () => {
+        const form = new FormData();
+        form.append('about', a.about);
+        for (const link of a.links) form.append('links[]', link);
+        for (const file of a.files) form.append('files', new Blob([await readFile(file)]), basename(file));
+        return api.sendForm('/api/onboarding/start', form);
+      }),
+  );
+
+  server.registerTool(
+    'onboarding_apply',
+    {
+      title: 'Apply onboarding to resume/',
+      description:
+        "Write a staged onboarding (the id from onboarding_start) into the user's resume/ folder. An existing resume/ is copied to data/backups/ first. Call it only after the user has seen what was found and said which projects/experience to keep (omit a list for all of them, [] for none).",
+      inputSchema: {
+        id: z.string().uuid(),
+        projects: z.array(z.string()).optional().describe('Project keys to write; all when omitted'),
+        experience: z.array(z.string()).optional().describe('Experience keys to write; all when omitted'),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    },
+    ({ id, ...selection }) => run(() => api.send('POST', `/api/onboarding/${id}/apply`, selection)),
+  );
+
+  server.registerTool(
+    'onboarding_status',
+    {
+      title: 'Onboarding status',
+      description: 'Whether resume/ is set up and loads (resumeReady). false means onboarding has not been done yet.',
+      annotations: readOnly,
+    },
+    () => run(() => api.get('/api/onboarding/status')),
   );
 
   return server;

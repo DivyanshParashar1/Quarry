@@ -1,0 +1,278 @@
+{
+ "head": {
+  "vars": [
+   "c",
+   "cLabel",
+   "web",
+   "li",
+   "inception",
+   "emp",
+   "cin",
+   "lei",
+   "types",
+   "industries"
+  ]
+ },
+ "results": {
+  "bindings": [
+   {
+    "c": {
+     "type": "uri",
+     "value": "http://www.wikidata.org/entity/Q8063247"
+    },
+    "cLabel": {
+     "xml:lang": "en",
+     "type": "literal",
+     "value": "Zoho Corporation"
+    },
+    "web": {
+     "type": "uri",
+     "value": "https://www.zoho.com/"
+    },
+    "inception": {
+     "datatype": "http://www.w3.org/2001/XMLSchema#dateTime",
+     "type": "literal",
+     "value": "1996-01-01T00:00:00Z"
+    },
+    "cin": {
+     "type": "literal",
+     "value": "U72900TN2010PTC075961"
+    },
+    "types": {
+     "type": "literal",
+     "value": "enterprise|business|software as a service"
+    },
+    "industries": {
+     "type": "literal",
+     "value": "software industry"
+    },
+    "li": {
+     "type": "literal",
+     "value": "zoho"
+    }
+   },
+   {
+    "c": {
+     "type": "uri",
+     "value": "http://www.wikidata.org/entity/Q8063247"
+    },
+    "cLabel": {
+     "xml:lang": "en",
+     "type": "literal",
+     "value": "Zoho Corporation"
+    },
+    "web": {
+     "type": "uri",
+     "value": "https://www.zohocorp.com/"
+    },
+    "inception": {
+     "datatype": "http://www.w3.org/2001/XMLSchema#dateTime",
+     "type": "literal",
+     "value": "1996-01-01T00:00:00Z"
+    },
+    "cin": {
+     "type": "literal",
+     "value": "U72900TN2010PTC075961"
+    },
+    "types": {
+     "type": "literal",
+     "value": "enterprise|business|software as a service"
+    },
+    "industries": {
+     "type": "literal",
+     "value": "software industry"
+    },
+    "li": {
+     "type": "literal",
+     "value": "zoho"
+    }
+   },
+   {
+    "c": {
+     "type": "uri",
+     "value": "http://www.wikidata.org/entity/Q18643672"
+    },
+    "cLabel": {
+     "xml:lang": "en",
+     "type": "literal",
+     "value": "Jio"
+    },
+    "web": {
+     "type": "uri",
+     "value": "http://www.jio.com"
+    },
+    "inception": {
+     "datatype": "http://www.w3.org/2001/XMLSchema#dateTime",
+     "type": "literal",
+     "value": "2007-02-15T00:00:00Z"
+    },
+    "cin": {
+     "type": "literal",
+     "value": "U72900GJ2007PLC105869"
+    },
+    "types": {
+     "type": "literal",
+     "value": "telephone company"
+    },
+    "industries": {
+     "type": "literal",
+     "value": "telecommunications industry|mobile phone industry"
+    },
+    "li": {
+     "type": "literal",
+     "value": "jio"
+    }
+   },
+   {
+    "c": {
+     "type": "uri",
+     "value": "http://www.wikidata.org/entity/Q108044761"
+    },
+    "cLabel": {
+     "xml:lang": "en",
+     "type": "literal",
+     "value": "Slice"
+    },
+    "web": {
+     "type": "uri",
+     "value": "https://sliceit.com"
+    },
+    "inception": {
+     "datatype": "http://www.w3.org/2001/XMLSchema#dateTime",
+     "type": "literal",
+     "value": "2016-01-01T00:00:00Z"
+    },
+    "cin": {
+     "type": "literal",
+     "value": "U72900AS2015PTC026165"
+    },
+    "types": {
+     "type": "literal",
+     "value": "company"
+    },
+    "industries": {
+     "type": "literal",
+     "value": "fintech"
+    },
+    "li": {
+     "type": "literal",
+     "value": "sliceit"
+    }
+   },
+   {
+    "c": {
+     "type": "uri",
+     "value": "http://www.wikidata.org/entity/Q134715663"
+    },
+    "cLabel": {
+     "xml:lang": "en",
+     "type": "literal",
+     "value": "Cashfree Payments"
+    },
+    "web": {
+     "type": "uri",
+     "value": "https://www.cashfree.com/"
+    },
+    "inception": {
+     "datatype": "http://www.w3.org/2001/XMLSchema#dateTime",
+     "type": "literal",
+     "value": "2015-01-01T00:00:00Z"
+    },
+    "cin": {
+     "type": "literal",
+     "value": "U72900KA2015PTC082987"
+    },
+    "types": {
+     "type": "literal",
+     "value": "company"
+    },
+    "industries": {
+     "type": "literal",
+     "value": "fintech"
+    },
+    "li": {
+     "type": "literal",
+     "value": "cashfree"
+    },
+    "lei": {
+     "type": "literal",
+     "value": "98450086BE637D64N750"
+    }
+   },
+   {
+    "c": {
+     "type": "uri",
+     "value": "http://www.wikidata.org/entity/Q4691453"
+    },
+    "cLabel": {
+     "xml:lang": "en",
+     "type": "literal",
+     "value": "Agastya International Foundation"
+    },
+    "web": {
+     "type": "uri",
+     "value": "http://www.agastya.org/"
+    },
+    "inception": {
+     "datatype": "http://www.w3.org/2001/XMLSchema#dateTime",
+     "type": "literal",
+     "value": "1999-01-01T00:00:00Z"
+    },
+    "types": {
+     "type": "literal",
+     "value": "business|nonprofit organization"
+    },
+    "industries": {
+     "type": "literal",
+     "value": "education"
+    },
+    "li": {
+     "type": "literal",
+     "value": "agastyaorg"
+    },
+    "emp": {
+     "datatype": "http://www.w3.org/2001/XMLSchema#decimal",
+     "type": "literal",
+     "value": "1300"
+    }
+   },
+   {
+    "c": {
+     "type": "uri",
+     "value": "http://www.wikidata.org/entity/Q1191166"
+    },
+    "cLabel": {
+     "xml:lang": "en",
+     "type": "literal",
+     "value": "University of Hyderabad"
+    },
+    "web": {
+     "type": "uri",
+     "value": "http://www.uohyd.ac.in"
+    },
+    "inception": {
+     "datatype": "http://www.w3.org/2001/XMLSchema#dateTime",
+     "type": "literal",
+     "value": "1974-01-01T00:00:00Z"
+    },
+    "types": {
+     "type": "literal",
+     "value": "central university"
+    },
+    "industries": {
+     "type": "literal",
+     "value": ""
+    },
+    "li": {
+     "type": "literal",
+     "value": "university-of-hyderabad"
+    },
+    "emp": {
+     "datatype": "http://www.w3.org/2001/XMLSchema#decimal",
+     "type": "literal",
+     "value": "250"
+    }
+   }
+  ]
+ }
+}

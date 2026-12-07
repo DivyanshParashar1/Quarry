@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, gte, inArray, isNull, lte, or, sql, type SQL } from 'drizzle-orm';
 import type { DB } from './client.js';
-import { actions, answerBank, appState, companies, contacts, events, jobs, outreachThreads, reviewItems } from './schema.js';
+import { actions, answerBank, appState, companies, contacts, events, jobs, outreachThreads, reviewItems, sentEmails } from './schema.js';
 
 export type ReviewItemRow = typeof reviewItems.$inferSelect;
 export type ReviewStatus = ReviewItemRow['status'];
@@ -83,6 +83,20 @@ export async function updatePendingDraft(db: DB, id: string, draft: Record<strin
   return r ?? null;
 }
 
+/**
+ * Bounce backfill: set the send time on an approved (standby) compose item's
+ * draft right before it is scheduled. Only `sendAt` changes; the approved
+ * content is untouched.
+ */
+export async function setApprovedDraftSendAt(db: DB, id: string, sendAt: string): Promise<ReviewItemRow | null> {
+  const [r] = await db
+    .update(reviewItems)
+    .set({ draft: sql`jsonb_set(${reviewItems.draft}, '{sendAt}', to_jsonb(${sendAt}::text))`, updatedAt: new Date() })
+    .where(and(eq(reviewItems.id, id), eq(reviewItems.status, 'approved')))
+    .returning();
+  return r ?? null;
+}
+
 /** Atomic status transition; returns null when the item isn't in one of `from`. */
 export async function transitionReviewItem(
   db: DB,
@@ -126,6 +140,8 @@ export async function approvedDueItems(db: DB, now: Date, limit = 50, pluginId?:
         eq(reviewItems.status, 'approved'),
         or(isNull(reviewItems.notBefore), lte(reviewItems.notBefore, now)),
         pluginId ? eq(reviewItems.pluginId, pluginId) : undefined,
+        // A standby compose mail is approved but has no slot yet: only bounce backfill sends it.
+        sql`not exists (select 1 from ${sentEmails} where ${sentEmails.reviewItemId} = ${reviewItems.id} and ${sentEmails.status} = 'standby')`,
       ),
     )
     .orderBy(asc(reviewItems.decidedAt), asc(reviewItems.createdAt))

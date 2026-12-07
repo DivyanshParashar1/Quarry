@@ -64,12 +64,126 @@ export const companies = pgTable(
     discoveredAt: timestamp('discovered_at', { withTimezone: true }),
     /** Last time `discover_ats` looked at this company (hit or miss). */
     atsCheckedAt: timestamp('ats_checked_at', { withTimezone: true }),
+    // Phase 26: the company universe. Companies created by a universe import are not
+    // `tracked`: nothing automatic (ATS checks, discovery) touches them until the user
+    // fetches their details or adds a board.
+    tracked: boolean('tracked').notNull().default(true),
+    /** Derived by `recomputeCompanyFacets` from legal entities + list memberships (see docs/companies.md). */
+    segments: text('segments').array().notNull().default(sql`'{}'::text[]`),
+    /** likely | possible | unknown — does this company employ software engineers? */
+    tech: text('tech').notNull().default('unknown'),
+    techReasons: text('tech_reasons').array().notNull().default(sql`'{}'::text[]`),
+    industry: text('industry'),
+    /** ISO-2 country of the group's headquarters (foreign parent, or IN). */
+    hqCountry: text('hq_country'),
+    parentName: text('parent_name'),
+    foundedYear: integer('founded_year'),
+    employees: integer('employees'),
+    sizeBand: text('size_band'),
+    fundingStage: text('funding_stage'),
+    investors: text('investors').array().notNull().default(sql`'{}'::text[]`),
+    listed: boolean('listed').notNull().default(false),
+    indiaCities: text('india_cities').array().notNull().default(sql`'{}'::text[]`),
+    indiaStates: text('india_states').array().notNull().default(sql`'{}'::text[]`),
+    /** Every list that names this company (`gleif`, `yc`, `vc:peakxv`, `wikidata`, …). */
+    lists: text('lists').array().notNull().default(sql`'{}'::text[]`),
+    description: text('description'),
+    /** The user's own priority: high | normal | low (null = not set). */
+    priority: text('priority'),
+    /** Entities that share this key (leading brand word or foreign parent) belong to this company. */
+    groupKey: text('group_key'),
+    /** Name came from a list or the user (not derived from a legal name): kept on re-import. */
+    nameLocked: boolean('name_locked').notNull().default(false),
+    facetsUpdatedAt: timestamp('facets_updated_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => ({
     nameIdx: uniqueIndex('companies_name_uniq').on(t.name),
     domainIdx: index('companies_domain_idx').on(t.domain),
+    groupKeyIdx: uniqueIndex('companies_group_key_uniq').on(t.groupKey),
+    techIdx: index('companies_tech_idx').on(t.tech),
+    segmentsIdx: index('companies_segments_idx').using('gin', t.segments),
+    listsIdx: index('companies_lists_idx').using('gin', t.lists),
+    citiesIdx: index('companies_cities_idx').using('gin', t.indiaCities),
+    statesIdx: index('companies_states_idx').using('gin', t.indiaStates),
+  }),
+);
+
+/**
+ * Phase 26: registered legal entities in India (GLEIF today). One company has one or more
+ * entities (PhonePe Lending, PhonePe Finance → PhonePe). `linkedBy` = 'user' links are never
+ * changed by a re-import.
+ */
+export const legalEntities = pgTable(
+  'legal_entities',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    source: text('source').notNull().default('gleif'),
+    lei: text('lei'),
+    /** CIN for companies, LLPIN for LLPs. */
+    registrationId: text('registration_id'),
+    kind: text('kind').notNull(), // company | llp
+    name: text('name').notNull(),
+    otherNames: text('other_names').array().notNull().default(sql`'{}'::text[]`),
+    /** CIN class: PTC private, PLC public, FTC/FLC subsidiary of a foreign company, OPC, GOI, SGC, NPL, … */
+    cinClass: text('cin_class'),
+    listed: boolean('listed').notNull().default(false),
+    nicCode: text('nic_code'),
+    industry: text('industry'),
+    /** IT industry code (software, data processing, R&D, …). */
+    itCode: boolean('it_code').notNull().default(false),
+    /** rnd | electronics | telecom: industry codes that employ engineers, not always software. */
+    techAdjacent: text('tech_adjacent'),
+    incorporationYear: integer('incorporation_year'),
+    state: text('state'),
+    /** Headquarters and registered-office cities. */
+    cities: text('cities').array().notNull().default(sql`'{}'::text[]`),
+    postalCode: text('postal_code'),
+    address: text('address'),
+    parentLei: text('parent_lei'),
+    parentName: text('parent_name'),
+    parentCountry: text('parent_country'),
+    ultimateParentLei: text('ultimate_parent_lei'),
+    ultimateParentName: text('ultimate_parent_name'),
+    ultimateParentCountry: text('ultimate_parent_country'),
+    groupKey: text('group_key'),
+    companyId: uuid('company_id').references(() => companies.id, { onDelete: 'set null' }),
+    linkedBy: text('linked_by').notNull().default('auto'), // auto | user
+    sourceUpdatedAt: timestamp('source_updated_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    leiIdx: uniqueIndex('legal_entities_lei_uniq').on(t.lei),
+    regIdx: index('legal_entities_registration_idx').on(t.registrationId),
+    companyIdx: index('legal_entities_company_idx').on(t.companyId),
+    groupIdx: index('legal_entities_group_idx').on(t.groupKey),
+  }),
+);
+
+/**
+ * Phase 26: provenance. One row per (list, entry): which public list names a company, with
+ * what that list says about it (`data`).
+ */
+export const companyMemberships = pgTable(
+  'company_memberships',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    companyId: uuid('company_id')
+      .notNull()
+      .references(() => companies.id, { onDelete: 'cascade' }),
+    list: text('list').notNull(),
+    externalId: text('external_id').notNull(),
+    name: text('name').notNull(),
+    url: text('url'),
+    data: jsonb('data').notNull().default(sql`'{}'::jsonb`),
+    firstSeenAt: timestamp('first_seen_at', { withTimezone: true }).notNull().defaultNow(),
+    lastSeenAt: timestamp('last_seen_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    entryIdx: uniqueIndex('company_memberships_entry_uniq').on(t.list, t.externalId),
+    companyIdx: index('company_memberships_company_idx').on(t.companyId),
   }),
 );
 
@@ -816,7 +930,7 @@ export const chatMessages = pgTable(
 // Phase 24: the sent-mail log
 // ---------------------------------------------------------------------------
 
-export const sentEmailStatusEnum = pgEnum('sent_email_status', ['queued', 'sent', 'dry_run', 'scheduled', 'cancelled', 'failed']);
+export const sentEmailStatusEnum = pgEnum('sent_email_status', ['queued', 'sent', 'dry_run', 'scheduled', 'cancelled', 'failed', 'bounced', 'standby']);
 
 /**
  * Every email Quarry sends (compose, outreach, referral asks, follow-ups), with
@@ -858,11 +972,24 @@ export const sentEmails = pgTable(
     dryRun: boolean('dry_run').notNull().default(false),
     error: text('error'),
     sentAt: timestamp('sent_at', { withTimezone: true }),
+    /** Bounce backfill: when the recipient's server refused it (DSN found in Gmail). */
+    bouncedAt: timestamp('bounced_at', { withTimezone: true }),
+    /** Short reason from the bounce (e.g. "Address not found"). */
+    bounceReason: text('bounce_reason'),
+    /** The standby mail that was scheduled in this bounced mail's slot. */
+    replacedBy: uuid('replaced_by'),
+    /** On a promoted standby mail: the bounced mail it replaced. */
+    replaces: uuid('replaces'),
+    /** Standby: preferred when a mail to this recipient domain bounces (lower-case). */
+    standbyForDomain: text('standby_for_domain'),
+    /** Standby: lower goes first; ties by created_at. */
+    standbyRank: integer('standby_rank'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => ({
     reviewUniq: uniqueIndex('sent_emails_review_item_uniq').on(t.reviewItemId),
+    bouncedIdx: index('sent_emails_bounced_at_idx').on(t.bouncedAt),
     createdIdx: index('sent_emails_created_idx').on(t.createdAt),
     toIdx: index('sent_emails_to_idx').on(sql`lower(${t.toAddress})`),
     statusIdx: index('sent_emails_status_idx').on(t.status),
@@ -876,4 +1003,24 @@ export const dismissedJobs = pgTable('dismissed_jobs', {
   title: text('title').notNull(),
   locations: text('locations').array().notNull().default(sql`'{}'::text[]`),
   dismissedAt: timestamp('dismissed_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+// ---------------------------------------------------------------------------
+// Outreach import: drafting sessions over an imported list
+// ---------------------------------------------------------------------------
+
+export const outreachSessionStatusEnum = pgEnum('outreach_session_status', ['draft', 'drafting', 'review', 'done']);
+
+/**
+ * One drafting session over companies from an outreach import: every mail in it
+ * goes out from one Gmail account (`sending_account`, an address).
+ * `import_id` names a folder under `data/imports/`, not a row, so it has no FK.
+ */
+export const outreachSessions = pgTable('outreach_sessions', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  importId: uuid('import_id').notNull(),
+  sendingAccount: text('sending_account').notNull(),
+  companyIds: uuid('company_ids').array().notNull(),
+  status: outreachSessionStatusEnum('status').notNull().default('draft'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { stat } from 'node:fs/promises';
 import { z } from 'zod';
 import type { LLMClient, Profile } from '@quarry/shared';
 import { emailDraftSchema, type EmailAttachment, type EmailDraft } from '@quarry/plugin-sdk';
@@ -6,11 +7,13 @@ import {
   appendEvent,
   createReviewItem,
   findCompanyByName,
+  addressBounced,
   findContactByEmail,
   getReviewItem,
   lastAskedAt,
   listSentEmails,
-  liveSendsSince,
+  listStandbyEmails,
+  sentEmailForReviewItem,
   recordSentEmail,
   transitionReviewItem,
   updatePendingDraft,
@@ -22,7 +25,10 @@ import {
   type DB,
   type SentEmailRow,
 } from '@quarry/db';
-import { OUTREACH_ACTOR, openThreadForSend, sendApprovedNow, type OutreachDeps } from './outreach.js';
+import type { GmailHandle } from '@quarry/plugin-sdk';
+import { OUTREACH_ACTOR, gmailForSender, openThreadForSend, sendApprovedNow, type OutreachDeps } from './outreach.js';
+import { describePlan, localDate, pacingPolicyFrom, planSendSlots, splitBySender, type ExistingSend, type PacingPlan } from './pacing.js';
+import { GmailAccountError, type GmailAccountInfo } from './gmail-accounts.js';
 
 // Phase 24: the Compose page. The user writes everything that makes the mail
 // personal (about the receiver, what it's for, which projects, notes in the
@@ -268,13 +274,41 @@ export const composeSendSchema = z
     recipients: z.array(composeOutgoingSchema).min(1).max(25),
     /** ISO time: schedule instead of sending now (Gmail draft + the user's Apps Script). */
     sendAt: z.string().datetime({ offset: true }).nullable().default(null),
+    /**
+     * Schedule the batch across paced slots instead of one shared `sendAt`:
+     * each recipient gets a random time inside the sending window, under the
+     * per-hour / per-day / per-domain ceilings (`outreach.pacing`). This is how
+     * a several-role batch to one company goes out without looking like a blast.
+     * `sendAt` then acts as the earliest time rather than the exact one.
+     */
+    pace: z.boolean().default(false),
     /** The user saw the warnings and chose to send anyway. */
     ignoreWarnings: z.boolean().default(false),
+    /** Sending Gmail account: alias (`user2`) or address. Null = the default account. */
+    from: z.string().trim().min(1).max(320).nullable().default(null),
+    /**
+     * Bounce backfill: add to the standby pool instead of sending. Approved now
+     * (same review item as a Send), but no slot and no draft: when a compose
+     * mail bounces, one standby mail is scheduled in its place from the same
+     * account. With `from`, it only fills bounces from that account.
+     */
+    standby: z.boolean().default(false),
+    /** Standby: preferred when a mail to this recipient domain (e.g. `acme.com`) bounces. */
+    standbyForDomain: z
+      .string()
+      .trim()
+      .toLowerCase()
+      .max(253)
+      .regex(/^[a-z0-9.-]+\.[a-z]{2,}$/, 'standbyForDomain must be a domain like acme.com')
+      .nullable()
+      .default(null),
+    /** Standby: lower goes first (ties: oldest first). */
+    standbyRank: z.number().int().min(-1_000_000).max(1_000_000).nullable().default(null),
   })
   .strict();
 export type ComposeSendInput = z.infer<typeof composeSendSchema>;
 
-export type ComposeSendStatus = 'sent' | 'dry_run' | 'scheduled' | 'blocked' | 'warnings' | 'failed';
+export type ComposeSendStatus = 'sent' | 'dry_run' | 'scheduled' | 'standby' | 'blocked' | 'warnings' | 'failed';
 export interface ComposeSendResult {
   to: string;
   status: ComposeSendStatus;
@@ -293,6 +327,102 @@ export interface ComposeDeps extends OutreachDeps {
 const DAY = 86_400_000;
 
 /**
+ * Everything already sent or already scheduled that still counts against the
+ * ceilings: the last 24 h (for the rolling caps) and everything still ahead.
+ */
+export async function pacingLoad(db: DB, now: Date): Promise<ExistingSend[]> {
+  const rows = await listSentEmails(db, { status: ['queued', 'scheduled', 'sent'], limit: 500 });
+  const from = now.getTime() - DAY;
+  const out: ExistingSend[] = [];
+  for (const r of rows) {
+    const at = r.scheduledFor ?? r.sentAt ?? null;
+    if (at && at.getTime() >= from) out.push({ at, to: r.toAddress, from: r.fromAddress ?? null });
+  }
+  return out;
+}
+
+/**
+ * The sending account for a compose batch: `from` (alias or address) or the
+ * default account. An unknown or disconnected `from` is a 400. With no Gmail
+ * connected and no `from`, the handle is undefined (the send then fails as before).
+ */
+export function resolveComposeSender(deps: Pick<OutreachDeps, 'gmail' | 'gmailAccounts'>, from: string | null | undefined): { gmail: GmailHandle | undefined; address: string | null } {
+  const accounts = deps.gmailAccounts;
+  if (from?.trim()) {
+    if (accounts) {
+      const a = accounts.resolve(from);
+      return { gmail: a.handle, address: a.address };
+    }
+    const g = deps.gmail;
+    const f = from.trim().toLowerCase();
+    if (g && (g.address.toLowerCase() === f || f === 'user1' || f === '1')) return { gmail: g, address: g.address };
+    throw new GmailAccountError(`unknown Gmail account "${from}"${g ? `; connected: user1 (${g.address})` : '; no Gmail account is connected'}`);
+  }
+  const g = accounts?.default() ?? deps.gmail;
+  return { gmail: g, address: g?.address ?? null };
+}
+
+/** The default account's address (what a row with no recorded sender belongs to). */
+export function defaultSenderAddress(deps: Pick<OutreachDeps, 'gmail' | 'gmailAccounts'>): string | null {
+  return (deps.gmailAccounts?.default() ?? deps.gmail)?.address ?? null;
+}
+
+/**
+ * The slots a batch would get, without writing anything. The UI and the CLI
+ * show this before the user approves the send.
+ */
+export async function planComposeSchedule(
+  deps: Pick<ComposeDeps, 'db' | 'policy' | 'gmail' | 'gmailAccounts'> & { now?: () => Date; random?: () => number },
+  mails: { to: string }[],
+  notBefore?: Date,
+  from?: string | null,
+): Promise<PacingPlan & { summary: string; from: string | null }> {
+  const now = deps.now?.() ?? new Date();
+  const start = notBefore && notBefore > now ? notBefore : now;
+  const sender = resolveComposeSender(deps, from);
+  const plan = planSendSlots({
+    mails,
+    now: start,
+    policy: pacingPolicyFrom(deps.policy),
+    ...splitBySender(await pacingLoad(deps.db, now), sender.address, defaultSenderAddress(deps)),
+    ...(deps.random ? { random: deps.random } : {}),
+  });
+  return { ...plan, summary: describePlan(plan, deps.policy.pacing.timezone), from: sender.address };
+}
+
+export interface GmailAccountStats extends GmailAccountInfo {
+  /** Sent today (local day in the pacing timezone) from this account. */
+  sentToday: number;
+  /** Still scheduled, due today, from this account. */
+  scheduledToday: number;
+}
+
+/** The connected accounts with today's counts per account, for the Compose tab. */
+export async function gmailAccountStats(deps: Pick<ComposeDeps, 'db' | 'policy' | 'gmail' | 'gmailAccounts'> & { now?: () => Date }): Promise<GmailAccountStats[]> {
+  const accounts: GmailAccountInfo[] =
+    deps.gmailAccounts?.list() ?? (deps.gmail ? [{ alias: 'user1', slot: 1, address: deps.gmail.address, connected: true, error: null, isDefault: true }] : []);
+  if (!accounts.length) return [];
+  const tz = deps.policy.pacing.timezone;
+  const now = deps.now?.() ?? new Date();
+  const today = localDate(now, tz);
+  const fallback = defaultSenderAddress(deps)?.toLowerCase() ?? null;
+  const counts = new Map<string, { sent: number; scheduled: number }>();
+  const rows = await listSentEmails(deps.db, { status: ['sent', 'scheduled'], limit: 500 });
+  for (const r of rows) {
+    const from = (r.fromAddress ?? fallback)?.toLowerCase();
+    if (!from) continue;
+    const c = counts.get(from) ?? { sent: 0, scheduled: 0 };
+    if (r.status === 'sent' && r.sentAt && localDate(r.sentAt, tz) === today) c.sent++;
+    else if (r.status === 'scheduled' && r.scheduledFor && localDate(r.scheduledFor, tz) === today) c.scheduled++;
+    counts.set(from, c);
+  }
+  return accounts.map((a) => {
+    const c = (a.address && counts.get(a.address.toLowerCase())) || { sent: 0, scheduled: 0 };
+    return { ...a, sentToday: c.sent, scheduledToday: c.scheduled };
+  });
+}
+
+/**
  * Check every recipient first; when anything blocks (or warns without
  * `ignoreWarnings`), nothing in the batch is sent and the problems come back.
  */
@@ -302,38 +432,59 @@ export async function composeSend(deps: ComposeDeps, raw: unknown): Promise<{ ba
   const now = deps.now?.() ?? new Date();
   const batchKey = randomUUID();
   const mode = deps.dryRun ? 'dry_run' : 'live';
+  // The sending account (400 when `from` names an unknown or disconnected one).
+  const sender = resolveComposeSender(deps, input.from);
+  const sendDeps: ComposeDeps = { ...deps, ...(sender.gmail ? { gmail: sender.gmail } : {}) };
   if (input.sendAt && new Date(input.sendAt).getTime() < now.getTime() - 60_000) {
     return { batchKey, mode, results: input.recipients.map((r) => ({ to: r.to, status: 'blocked', blocking: ['The scheduled time is in the past'], warnings: [] })) };
   }
 
   // 1) checks, nothing written yet
   const checked = [];
+  const pool = input.standby ? await listStandbyEmails(db) : [];
   for (const r of input.recipients) {
-    const c = checkComposeText({ to: r.to, subject: r.subject, body: r.body, attachmentCount: r.attachments.length, purpose: input.form.purpose });
-    const contact = c.blocking.length ? null : await findContactByEmail(db, r.to.trim());
-    if (contact && contact.status !== 'active') c.blocking.push(`${r.to} is marked ${contact.status.replace(/_/g, ' ')}`);
-    if (contact && (input.form.purpose === 'referral' || input.form.purpose === 'intro') && deps.policy.perContactCooldownDays > 0) {
-      const last = await lastAskedAt(db, contact.id);
-      if (last && (last.status !== 'executed' || last.at.getTime() + deps.policy.perContactCooldownDays * DAY > now.getTime())) {
-        c.blocking.push(
-          last.status === 'executed'
-            ? `${r.to} was already asked on ${last.at.toISOString().slice(0, 10)} (cooldown ${deps.policy.perContactCooldownDays} days)`
-            : `${r.to} already has a ${last.status} ask queued`,
-        );
-      }
-    }
-    if (!c.blocking.length && input.form.purpose === 'apply' && input.form.role) {
-      const earlier = await earlierApplication(db, r.to.trim(), input.form.role);
-      if (earlier) c.warnings.push(`You already applied to ${r.to} for ${input.form.role} on ${earlier.toISOString().slice(0, 10)}`);
-    }
-    checked.push({ r, contact, ...c });
+    const c = await composeRecipientChecks(deps, { to: r.to, subject: r.subject, body: r.body, attachmentCount: r.attachments.length, purpose: input.form.purpose, role: input.form.role }, now);
+    if (input.standby && !c.blocking.length && pool.some((p) => p.toAddress.toLowerCase() === r.to.trim().toLowerCase())) c.blocking.push(`${r.to} is already in the standby pool`);
+    checked.push({ r, ...c });
   }
   const dupes = duplicates(input.recipients.map((r) => r.to.trim().toLowerCase()));
   for (const c of checked) if (dupes.has(c.r.to.trim().toLowerCase())) c.blocking.push(`${c.r.to} appears twice in this batch`);
-  if (!deps.dryRun && !input.sendAt) {
-    const sent = await liveSendsSince(db, OUTREACH_ACTOR, new Date(now.getTime() - DAY));
+  if (input.standby && (input.sendAt || input.pace)) {
+    for (const c of checked) c.blocking.push('A standby mail has no send time: it is scheduled only when another mail bounces');
+  }
+  // Pacing: each recipient gets its own slot inside the sending window. A mail
+  // that finds no slot inside `maxDaysAhead` is blocked rather than crammed in.
+  // Standby mails take no slot and do not count toward pacing or sender limits.
+  const paced = input.pace && deps.policy.pacing.enabled && !deps.dryRun && !input.standby;
+  let plan: PacingPlan | null = null;
+  // Per account: hourly / daily / gap ceilings and the Gmail sender limit. Per company domain: across all accounts.
+  const load = paced || (!deps.dryRun && !input.standby) ? splitBySender(await pacingLoad(db, now), sender.address, defaultSenderAddress(deps)) : null;
+  if (paced) {
+    plan = planSendSlots({
+      mails: input.recipients.map((r) => ({ to: r.to.trim() })),
+      now: input.sendAt && new Date(input.sendAt) > now ? new Date(input.sendAt) : now,
+      policy: pacingPolicyFrom(deps.policy),
+      ...load!,
+      ...(deps.random ? { random: deps.random } : {}),
+    });
+    checked.forEach((c, i) => {
+      const slot = plan!.slots[i];
+      if (!slot?.at) c.blocking.push(`No send slot free within ${deps.policy.pacing.maxDaysAhead} days: ${slot?.reason ?? 'pacing limits reached'}`);
+    });
+  }
+  // The sender's own 24 h limit. An unpaced schedule bypassed this entirely
+  // before, so a scheduled batch could exceed the Gmail quota on its own.
+  // Per sending account: each Gmail account has its own quota.
+  if (!deps.dryRun && !paced && !input.standby) {
+    const at = input.sendAt ? new Date(input.sendAt) : now;
+    const own = load!.existing;
+    const sent = input.sendAt
+      ? own.filter((e) => Math.abs(e.at.getTime() - at.getTime()) < DAY).length
+      : own.filter((e) => e.at.getTime() > now.getTime() - DAY && e.at.getTime() <= now.getTime()).length;
     if (sent + checked.length > deps.policy.senderDailyLimit) {
-      for (const c of checked) c.blocking.push(`Gmail sender limit: ${sent} sent in the last 24h, limit ${deps.policy.senderDailyLimit}`);
+      const when = input.sendAt ? 'in the 24h around that time' : 'in the last 24h';
+      const who = sender.address ? ` (${sender.address})` : '';
+      for (const c of checked) c.blocking.push(`Gmail sender limit${who}: ${sent} already ${when}, limit ${deps.policy.senderDailyLimit}`);
     }
   }
   const anyBlocking = checked.some((c) => c.blocking.length);
@@ -349,8 +500,10 @@ export async function composeSend(deps: ComposeDeps, raw: unknown): Promise<{ ba
 
   // 2) one approved review item + queued log row per recipient, then send
   const results: ComposeSendResult[] = [];
-  for (const c of checked) {
+  for (const [i, c] of checked.entries()) {
     const { r } = c;
+    // Paced: this recipient's own slot. Otherwise the batch's shared sendAt.
+    const sendAt = paced ? (plan!.slots[i]!.at!.toISOString()) : input.sendAt;
     const contact = c.contact ?? (await ensureContact(db, r, input.form.purpose));
     const sig = deps.signature?.trim();
     const body = sig && !r.body.includes(sig) ? `${r.body.trimEnd()}\n\n${sig}` : r.body.trim();
@@ -361,7 +514,7 @@ export async function composeSend(deps: ComposeDeps, raw: unknown): Promise<{ ba
       body,
       attachments: r.attachments as EmailAttachment[],
       purpose: input.form.purpose,
-      sendAt: input.sendAt,
+      sendAt,
     });
     const picked = r.chosenVariant !== null ? (r.variants[r.chosenVariant] ?? null) : null;
     let item = await createReviewItem(db, {
@@ -375,11 +528,12 @@ export async function composeSend(deps: ComposeDeps, raw: unknown): Promise<{ ba
     });
     // original_draft keeps the picked variant as generated; draft is what goes out.
     if (picked) await updatePendingDraft(db, item.id, draft);
-    item = (await transitionReviewItem(db, item.id, ['pending'], 'approved', { decided: true, decidedBy: 'human', decisionNote: input.sendAt ? `compose: scheduled for ${input.sendAt}` : 'compose: Send' }))!;
+    const note = input.standby ? 'compose: standby (sent only to fill a bounced slot)' : sendAt ? `compose: scheduled for ${sendAt}${paced ? ' (paced)' : ''}` : 'compose: Send';
+    item = (await transitionReviewItem(db, item.id, ['pending'], 'approved', { decided: true, decidedBy: 'human', decisionNote: note }))!;
     const log = await recordSentEmail(db, {
       reviewItemId: item.id,
       source: 'compose',
-      status: 'queued',
+      status: input.standby ? 'standby' : 'queued',
       toAddress: draft.to,
       toName: draft.toName || null,
       subject: draft.subject,
@@ -387,7 +541,11 @@ export async function composeSend(deps: ComposeDeps, raw: unknown): Promise<{ ba
       contactId: item.contactId,
       companyId: item.companyId,
       batchKey,
-      scheduledFor: input.sendAt ? new Date(input.sendAt) : null,
+      scheduledFor: sendAt ? new Date(sendAt) : null,
+      // Recorded up front: the send, reconcile and cancel all go through this account.
+      // A standby mail without `from` fills a bounce from any account (it then takes that account).
+      fromAddress: input.standby && !input.from ? null : sender.address,
+      ...(input.standby ? { standbyForDomain: input.standbyForDomain, standbyRank: input.standbyRank } : {}),
       input: {
         form: input.form,
         recipient: { toName: r.toName, company: r.company, receiverInfo: r.receiverInfo, notes: r.notes },
@@ -398,17 +556,61 @@ export async function composeSend(deps: ComposeDeps, raw: unknown): Promise<{ ba
       },
       original: picked ? { subject: picked.subject, body: picked.body, angle: picked.angle } : null,
     });
+    if (input.standby) {
+      // Approved but parked: bounce backfill schedules it (approvedDueItems skips standby rows).
+      results.push({ to: draft.to, status: 'standby', blocking: [], warnings: c.warnings, reviewItemId: item.id, sentEmailId: log.id });
+      continue;
+    }
     try {
-      const out = await sendApprovedNow(deps, item.id);
+      const out = await sendApprovedNow(sendDeps, item.id);
       const after = await getReviewItem(db, item.id);
-      const status: ComposeSendStatus = !out.ok ? 'failed' : deps.dryRun ? 'dry_run' : input.sendAt ? 'scheduled' : 'sent';
+      const status: ComposeSendStatus = !out.ok ? 'failed' : deps.dryRun ? 'dry_run' : sendAt ? 'scheduled' : 'sent';
       results.push({ to: draft.to, status, blocking: [], warnings: c.warnings, reviewItemId: item.id, sentEmailId: log.id, ...(out.error ? { error: out.error } : after?.error ? { error: after.error } : {}) });
     } catch (err) {
+      // Thrown before the send started (e.g. Gmail not connected): the log row would otherwise stay "queued".
+      const fresh = await sentEmailForReviewItem(db, item.id);
+      if (fresh?.status === 'queued') await updateSentEmail(db, log.id, { status: 'failed', error: (err as Error).message });
       results.push({ to: draft.to, status: 'failed', blocking: [], warnings: c.warnings, reviewItemId: item.id, sentEmailId: log.id, error: (err as Error).message });
     }
   }
-  await appendEvent(db, { kind: 'compose.sent', subjectType: 'compose_batch', subjectId: batchKey, payload: { mode, scheduled: input.sendAt, results: results.map((r) => ({ to: r.to, status: r.status })) } });
+  await appendEvent(db, { kind: input.standby ? 'compose.standby_added' : 'compose.sent', subjectType: 'compose_batch', subjectId: batchKey, payload: { mode, from: sender.address, scheduled: input.sendAt, paced, standby: input.standby, pacedSlots: plan?.slots.map((s) => s.at?.toISOString() ?? null) ?? null, results: results.map((r) => ({ to: r.to, status: r.status })) } });
   return { batchKey, mode, results };
+}
+
+/**
+ * The blocking checks and warnings for one compose mail that need the DB: bad
+ * address / empty body, contact bounced or do-not-contact, an address on record
+ * as bounced, the per-person cooldown (referral and intro), and an earlier
+ * application for the same role (warning). Used when a mail is sent or added to
+ * the standby pool, and again when a standby mail is promoted.
+ */
+export async function composeRecipientChecks(
+  deps: Pick<ComposeDeps, 'db' | 'policy'>,
+  m: { to: string; subject: string; body: string; attachmentCount: number; purpose: ComposePurpose; role?: string | undefined },
+  now: Date,
+  opts: { excludeItemId?: string } = {},
+): Promise<{ blocking: string[]; warnings: string[]; contact: Awaited<ReturnType<typeof findContactByEmail>> }> {
+  const { db } = deps;
+  const c = checkComposeText(m);
+  const to = m.to.trim();
+  const contact = c.blocking.length ? null : await findContactByEmail(db, to);
+  if (contact && contact.status !== 'active') c.blocking.push(`${m.to} is marked ${contact.status.replace(/_/g, ' ')}`);
+  if (!c.blocking.length && (await addressBounced(db, to))) c.blocking.push(`an earlier mail to ${m.to} bounced`);
+  if (contact && (m.purpose === 'referral' || m.purpose === 'intro') && deps.policy.perContactCooldownDays > 0) {
+    const last = await lastAskedAt(db, contact.id, opts.excludeItemId);
+    if (last && (last.status !== 'executed' || last.at.getTime() + deps.policy.perContactCooldownDays * DAY > now.getTime())) {
+      c.blocking.push(
+        last.status === 'executed'
+          ? `${m.to} was already asked on ${last.at.toISOString().slice(0, 10)} (cooldown ${deps.policy.perContactCooldownDays} days)`
+          : `${m.to} already has a ${last.status} ask queued`,
+      );
+    }
+  }
+  if (!c.blocking.length && m.purpose === 'apply' && m.role) {
+    const earlier = await earlierApplication(db, to, m.role);
+    if (earlier) c.warnings.push(`You already applied to ${m.to} for ${m.role} on ${earlier.toISOString().slice(0, 10)}`);
+  }
+  return { ...c, contact };
 }
 
 function duplicates(xs: string[]): Set<string> {
@@ -475,11 +677,18 @@ export interface ReconcileResult {
  */
 export async function reconcileScheduled(deps: OutreachDeps): Promise<ReconcileResult> {
   const out: ReconcileResult = { checked: 0, sent: 0, cancelled: 0, waiting: 0, errors: [] };
-  const g = deps.gmail;
-  if (deps.dryRun || !g?.draftExists || !g.sentMessageInThread) return out;
+  const anyGmail = deps.gmailAccounts ? deps.gmailAccounts.handles().length > 0 : !!deps.gmail;
+  if (deps.dryRun || !anyGmail) return out;
   const rows = await listSentEmails(deps.db, { status: ['scheduled'], limit: 500 });
   for (const s of rows) {
     out.checked++;
+    // The draft lives in the account it was scheduled from (no address: logged before multi-account → default).
+    const g = gmailForSender(deps, s.fromAddress);
+    if (!g?.draftExists || !g.sentMessageInThread) {
+      // Never guess from another mailbox: a draft missing there would look "deleted" and get cancelled.
+      out.errors.push(`${s.toAddress}: the Gmail account ${s.fromAddress ?? '(default)'} it was scheduled from is not connected`);
+      continue;
+    }
     try {
       if (s.gmailDraftId && (await g.draftExists(s.gmailDraftId))) {
         out.waiting++;
@@ -507,24 +716,95 @@ export async function reconcileScheduled(deps: OutreachDeps): Promise<ReconcileR
 export async function cancelScheduled(deps: OutreachDeps, sentEmailId: string): Promise<SentEmailRow> {
   const [s] = await listSentEmails(deps.db, { ids: [sentEmailId], limit: 1 });
   if (!s) throw Object.assign(new Error('not found'), { statusCode: 404 });
+  if (s.status === 'standby') {
+    // No slot and no draft: withdraw the approval first, so nothing can send it once the row leaves the pool.
+    if (s.reviewItemId) await transitionReviewItem(deps.db, s.reviewItemId, ['approved'], 'cancelled', { error: 'standby mail removed from the pool' });
+    const row = (await updateSentEmail(deps.db, s.id, { status: 'cancelled', error: 'removed from the standby pool' }))!;
+    await appendEvent(deps.db, { kind: 'compose.cancelled', subjectType: 'sent_email', subjectId: s.id, payload: { to: s.toAddress, standby: true } });
+    return row;
+  }
   if (s.status !== 'scheduled') throw Object.assign(new Error(`this mail is ${s.status}, not scheduled`), { statusCode: 409 });
   if (s.gmailDraftId) {
-    if (!deps.gmail?.deleteDraft) throw Object.assign(new Error('Gmail is not connected'), { statusCode: 503 });
-    if (deps.gmail.sentMessageInThread && s.gmailThreadId && !(await deps.gmail.draftExists?.(s.gmailDraftId))) {
+    const g = gmailForSender(deps, s.fromAddress);
+    if (!g?.deleteDraft) throw Object.assign(new Error(s.fromAddress ? `the Gmail account ${s.fromAddress} it was scheduled from is not connected` : 'Gmail is not connected'), { statusCode: 503 });
+    if (g.sentMessageInThread && s.gmailThreadId && !(await g.draftExists?.(s.gmailDraftId))) {
       // Already gone: let reconcile decide whether it went out.
       await reconcileScheduled(deps);
       const [after] = await listSentEmails(deps.db, { ids: [sentEmailId], limit: 1 });
       if (after?.status !== 'scheduled') throw Object.assign(new Error(`too late: this mail is already ${after?.status}`), { statusCode: 409 });
     }
-    await deps.gmail.deleteDraft(s.gmailDraftId);
+    await g.deleteDraft(s.gmailDraftId);
   }
   const row = (await updateSentEmail(deps.db, s.id, { status: 'cancelled', error: 'cancelled from Quarry' }))!;
   await appendEvent(deps.db, { kind: 'compose.cancelled', subjectType: 'sent_email', subjectId: s.id, payload: { to: s.toAddress } });
   return row;
 }
 
+/** A "queued" row this young may still be mid-send; resending it could double-send. */
+const RESEND_QUEUED_MIN_AGE_MS = 5 * 60_000;
+const RESENDABLE: SentEmailRow['status'][] = ['failed', 'queued', 'cancelled', 'dry_run'];
+
 /**
- * The Google Apps Script the user pastes into script.google.com once. Every 5
+ * Send a logged compose mail again, exactly as it was logged (same recipient,
+ * subject, body, attachments and form). Pressing Resend is the approval, so the
+ * "already applied" warning is overridden; blocking checks (bounced contact,
+ * sender limit, bad address) still apply. Only mails that never went out can be
+ * resent. On success the old row is marked cancelled and points at the new one.
+ */
+export async function resendSentEmail(deps: ComposeDeps, sentEmailId: string, opts: { from?: string | null } = {}): Promise<{ batchKey: string; mode: 'live' | 'dry_run'; results: ComposeSendResult[] }> {
+  const [s] = await listSentEmails(deps.db, { ids: [sentEmailId], limit: 1 });
+  if (!s) throw Object.assign(new Error('not found'), { statusCode: 404 });
+  if (s.source !== 'compose') throw Object.assign(new Error('only compose mails can be resent'), { statusCode: 409 });
+  if (!RESENDABLE.includes(s.status)) throw Object.assign(new Error(`this mail is ${s.status}; only mails that never went out can be resent`), { statusCode: 409 });
+  const now = deps.now?.() ?? new Date();
+  if (s.status === 'queued' && now.getTime() - s.createdAt.getTime() < RESEND_QUEUED_MIN_AGE_MS) {
+    throw Object.assign(new Error('this mail was queued a moment ago and may still be sending; try again in a few minutes'), { statusCode: 409 });
+  }
+  const input = (s.input ?? {}) as { form?: unknown; recipient?: { toName?: string; company?: string; receiverInfo?: string; notes?: string }; variants?: ComposeVariant[]; chosenVariant?: number | null };
+  const form = composeFormSchema.safeParse(input.form);
+  if (!form.success) throw Object.assign(new Error('the log has no compose form for this mail, so it cannot be resent'), { statusCode: 422 });
+  const attachments = [];
+  // A mail that failed before the send started has no attachments in its log row; the approved review item's draft still has them.
+  const logged = (s.attachments ?? []) as Array<{ filename: string; contentType: string; path?: string }>;
+  const item = s.reviewItemId ? await getReviewItem(deps.db, s.reviewItemId) : null;
+  const drafted = ((item?.draft as { attachments?: Array<{ filename: string; contentType: string; path?: string }> } | null)?.attachments ?? []).filter((a) => a.path);
+  for (const a of logged.length ? logged : drafted) {
+    if (!a.path || !(await stat(a.path).catch(() => null))) throw Object.assign(new Error(`attachment ${a.filename} is no longer on disk; attach it again on the Compose tab`), { statusCode: 410 });
+    attachments.push({ filename: a.filename, contentType: a.contentType, path: a.path, resumeVariantId: null });
+  }
+  const out = await composeSend(deps, {
+    form: form.data,
+    recipients: [
+      {
+        to: s.toAddress,
+        toName: s.toName ?? input.recipient?.toName ?? '',
+        company: input.recipient?.company ?? '',
+        receiverInfo: input.recipient?.receiverInfo ?? '',
+        subject: s.subject,
+        body: s.body,
+        attachments,
+        variants: input.variants ?? [],
+        chosenVariant: input.chosenVariant ?? null,
+        notes: input.recipient?.notes ?? '',
+      },
+    ],
+    sendAt: null,
+    pace: false,
+    ignoreWarnings: true,
+    // Same sender as the original unless the user picked another one.
+    from: opts.from?.trim() || s.fromAddress || null,
+  });
+  const r = out.results[0];
+  if (r?.sentEmailId && (r.status === 'sent' || r.status === 'dry_run' || r.status === 'scheduled')) {
+    await updateSentEmail(deps.db, s.id, { status: 'cancelled', error: `resent as ${r.sentEmailId}` });
+  }
+  await appendEvent(deps.db, { kind: 'compose.resent', subjectType: 'sent_email', subjectId: s.id, payload: { to: s.toAddress, status: r?.status ?? null, newSentEmailId: r?.sentEmailId ?? null } });
+  return out;
+}
+
+/**
+ * The Google Apps Script the user pastes into script.google.com once per Gmail
+ * account Quarry schedules from (it sends that account's drafts). Every 5
  * minutes (on Google's servers, Quarry can be off) it sends the drafts whose
  * X-Quarry-Send-At time has come. Only drafts carrying that header are touched.
  */
@@ -532,6 +812,8 @@ export const APPS_SCRIPT = `// Quarry scheduled send — paste into https://scri
 // then run "install" once and allow access. It checks your Gmail drafts every 5 minutes
 // and sends the ones Quarry scheduled (header X-Quarry-Send-At) once their time has come.
 // Other drafts are never touched. To stop: run "uninstall" (or delete the project).
+// Several Gmail accounts in Quarry? Install it once in EACH of them (signed in as that
+// account): it only sees and sends the drafts of the account it runs in.
 
 function install() {
   uninstall();

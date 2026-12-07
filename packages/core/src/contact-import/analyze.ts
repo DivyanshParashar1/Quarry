@@ -41,6 +41,11 @@ const LINKEDIN_RE = /linkedin\.com\/in\//i;
 const PHONE_RE = /^\+?[\d\s().-]{8,}$/;
 const DATE_RE = /^(\d{1,2}[ -/][A-Za-z]{3}[ -/]\d{2,4}|\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2}\/\d{2,4})$/;
 
+/** The first valid address in a spreadsheet cell ("Asha <a@b.co>; c@d.co", "mailto:a@b.co"), or null. */
+export function parseEmailCell(cell: string): string | null {
+  return cell.split(/[\s,;/]+/).map((x) => x.replace(/^mailto:/i, '').replace(/[<>]/g, '')).find((x) => EMAIL_RE.test(x)) ?? null;
+}
+
 export interface ColumnReport {
   index: number;
   header: string;
@@ -267,7 +272,7 @@ export async function analyzeSheets(sheets: SheetGrid[], opts: { classify?: Colu
     const rawEmail = get(r, 'email');
     let email: string | null = null;
     if (rawEmail) {
-      const found = rawEmail.split(/[\s,;/]+/).map((x) => x.replace(/^mailto:/i, '').replace(/[<>]/g, '')).find((x) => EMAIL_RE.test(x));
+      const found = parseEmailCell(rawEmail);
       if (found) {
         email = found.toLowerCase();
         if (found !== rawEmail) fixes.push('cleaned email');

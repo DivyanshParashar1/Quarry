@@ -1,5 +1,5 @@
 import { auth, gmail as gmailApi } from '@googleapis/gmail';
-import type { GmailHandle } from '@quarry/plugin-sdk';
+import type { GmailHandle, GmailMessageMeta } from '@quarry/plugin-sdk';
 import type { DomainRateLimiter } from './rate-limiter.js';
 
 // The user's own Gmail via OAuth (PLAN.md §2). Only the core holds the
@@ -67,21 +67,10 @@ export async function createGmailClient(
           userId: 'me',
           id,
           format: 'metadata',
-          metadataHeaders: ['From', 'To', 'Subject', 'Message-ID', 'In-Reply-To', 'References', 'X-Failed-Recipients', 'Auto-Submitted', 'Content-Type'],
+          metadataHeaders: META_HEADERS,
         }),
       );
-      const headers: Record<string, string> = {};
-      for (const h of res.data.payload?.headers ?? []) {
-        if (h.name && h.value !== undefined && h.value !== null) headers[h.name.toLowerCase()] ??= h.value;
-      }
-      return {
-        id: res.data.id!,
-        threadId: res.data.threadId!,
-        labelIds: res.data.labelIds ?? [],
-        internalDate: new Date(Number(res.data.internalDate ?? 0)),
-        snippet: res.data.snippet ?? '',
-        headers,
-      };
+      return toMeta(res.data);
     },
     async getMessageBody(id) {
       const res = await limited(() => api.users.messages.get({ userId: 'me', id, format: 'full' }));
@@ -114,6 +103,15 @@ export async function createGmailClient(
         if (httpStatus(err) !== 404) throw err;
       }
     },
+    async threadMessages(threadId) {
+      try {
+        const res = await limited(() => api.users.threads.get({ userId: 'me', id: threadId, format: 'metadata', metadataHeaders: META_HEADERS }));
+        return (res.data.messages ?? []).map(toMeta);
+      } catch (err) {
+        if (httpStatus(err) === 404) return [];
+        throw err;
+      }
+    },
     async sentMessageInThread(threadId) {
       try {
         const res = await limited(() => api.users.threads.get({ userId: 'me', id: threadId, format: 'minimal' }));
@@ -125,6 +123,32 @@ export async function createGmailClient(
         throw err;
       }
     },
+  };
+}
+
+const META_HEADERS = ['From', 'To', 'Subject', 'Message-ID', 'In-Reply-To', 'References', 'X-Failed-Recipients', 'Auto-Submitted', 'Content-Type'];
+
+interface GmailApiMessage {
+  id?: string | null;
+  threadId?: string | null;
+  labelIds?: string[] | null;
+  internalDate?: string | null;
+  snippet?: string | null;
+  payload?: { headers?: Array<{ name?: string | null; value?: string | null }> | null } | null;
+}
+
+function toMeta(m: GmailApiMessage): GmailMessageMeta {
+  const headers: Record<string, string> = {};
+  for (const h of m.payload?.headers ?? []) {
+    if (h.name && h.value !== undefined && h.value !== null) headers[h.name.toLowerCase()] ??= h.value;
+  }
+  return {
+    id: m.id!,
+    threadId: m.threadId!,
+    labelIds: m.labelIds ?? [],
+    internalDate: new Date(Number(m.internalDate ?? 0)),
+    snippet: m.snippet ?? '',
+    headers,
   };
 }
 

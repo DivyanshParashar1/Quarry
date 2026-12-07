@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { defineTrackerPlugin, type GmailMessageMeta, type GmailTrackEvent } from '@quarry/plugin-sdk';
+import { classifyGmailMessage, defineTrackerPlugin, type GmailClassification, type GmailMessageMeta, type GmailTrackEvent } from '@quarry/plugin-sdk';
 
 export const configSchema = z
   .object({
@@ -9,24 +9,10 @@ export const configSchema = z
   .strict();
 export type TrackerConfig = z.infer<typeof configSchema>;
 
-const BOUNCE_FROM = /(mailer-daemon|postmaster|mail delivery (sub)?system)/i;
-const BOUNCE_SUBJECT = /(undeliver|delivery status notification|delivery (has )?failed|failure notice|returned mail|could not be delivered|address not found)/i;
-const AUTO_SUBJECT = /^(automatic reply|auto(matic)?[- ]?reply|out of (the )?office|ooo\b|away from|on leave)/i;
+export type Classification = GmailClassification;
 
-export type Classification = 'reply' | 'bounce' | 'auto_reply';
-
-/** Decide what an inbound message on a thread means, from headers only. */
-export function classify(m: GmailMessageMeta): Classification {
-  const h = m.headers;
-  const from = h.from ?? '';
-  const subject = h.subject ?? '';
-  if (h['x-failed-recipients'] || BOUNCE_FROM.test(from) || (BOUNCE_SUBJECT.test(subject) && /daemon|postmaster|google|microsoft/i.test(from))) {
-    return 'bounce';
-  }
-  const auto = (h['auto-submitted'] ?? '').toLowerCase();
-  if ((auto && auto !== 'no') || AUTO_SUBJECT.test(subject.trim())) return 'auto_reply';
-  return 'reply';
-}
+/** Decide what an inbound message on a thread means, from headers only (shared with the core's compose bounce detection). */
+export const classify: (m: GmailMessageMeta) => Classification = classifyGmailMessage;
 
 /**
  * Read-only: lists inbox messages since the cursor that were not sent by the

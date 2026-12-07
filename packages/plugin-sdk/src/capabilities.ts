@@ -56,6 +56,8 @@ export interface GmailHandle {
   deleteDraft?(draftId: string): Promise<void>;
   /** The newest sent (non-draft) message in a thread, or null. */
   sentMessageInThread?(threadId: string): Promise<(GmailMessageRef & { at: Date }) | null>;
+  /** Every message in a thread with its headers (bounce detection for compose mails). [] when the thread is gone. */
+  threadMessages?(threadId: string): Promise<GmailMessageMeta[]>;
 }
 
 /**

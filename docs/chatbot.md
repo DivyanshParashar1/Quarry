@@ -7,6 +7,9 @@ logged into (`CLAUDE_CLI_PATH`, uses your Claude usage) in the chat's own git wo
 What it can do
 - The whole product through the Quarry MCP tools (jobs, `add_job` from any link, tailoring, referral asks, outreach
   and application drafts, contacts, discovery, pipeline, health/incidents, the orchestrator).
+- Onboarding: say "start onboarding" and it asks for your resumes, GitHub links and a few lines about you, runs
+  `onboarding_start`, shows what it found, and writes your `resume/` with `onboarding_apply` once you pick the
+  entries — see `onboarding.md`.
 - The web (WebSearch / WebFetch) — e.g. "here's a link, tailor my resume and draft referrals": it fetches the JD,
   adds the job, tailors, fans out referral drafts.
 - Read and change the code, and run shell commands / its own scripts (any command, compound commands included;

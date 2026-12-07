@@ -43,15 +43,23 @@ describe.skipIf(!adminUrl)('MCP ↔ HTTP API contract (postgres)', () => {
   beforeAll(async () => {
     t = await createTestDb(adminUrl!);
     app = await buildApi({ db: t.db });
-    const send = async (method: string, path: string, body?: unknown, query?: Record<string, string | number | undefined>) => {
-      const qs = new URLSearchParams(Object.entries(query ?? {}).filter(([, v]) => v !== undefined && v !== '') as [string, string][]);
-      const r = await app.inject({ method: method as 'GET', url: `${path}${qs.size ? `?${qs}` : ''}`, headers: { 'x-quarry': '1', 'content-type': 'application/json' }, ...(method === 'GET' ? {} : { payload: JSON.stringify(body ?? {}) }) });
+    const answer = (r: { statusCode: number; body: string }, method: string, path: string) => {
       calls.push({ method, path, status: r.statusCode });
       const parsed = r.body ? (JSON.parse(r.body) as unknown) : null;
       if (r.statusCode >= 400) throw new ApiError(r.statusCode, parsed);
       return parsed as never;
     };
-    const api: ApiClient = { get: (path, query) => send('GET', path, undefined, query), send: (method, path, body) => send(method, path, body) };
+    const send = async (method: string, path: string, body?: unknown, query?: Record<string, string | number | undefined>) => {
+      const qs = new URLSearchParams(Object.entries(query ?? {}).filter(([, v]) => v !== undefined && v !== '') as [string, string][]);
+      const r = await app.inject({ method: method as 'GET', url: `${path}${qs.size ? `?${qs}` : ''}`, headers: { 'x-quarry': '1', 'content-type': 'application/json' }, ...(method === 'GET' ? {} : { payload: JSON.stringify(body ?? {}) }) });
+      return answer(r, method, path);
+    };
+    const sendForm = async (path: string, form: FormData) => {
+      const encoded = new Response(form);
+      const r = await app.inject({ method: 'POST', url: path, headers: { 'x-quarry': '1', 'content-type': encoded.headers.get('content-type')! }, payload: Buffer.from(await encoded.arrayBuffer()) });
+      return answer(r, 'POST', path);
+    };
+    const api: ApiClient = { get: (path, query) => send('GET', path, undefined, query), send: (method, path, body) => send(method, path, body), sendForm };
     const server = createQuarryMcp(api);
     client = new Client({ name: 'contract', version: '0' });
     const [a, b] = InMemoryTransport.createLinkedPair();

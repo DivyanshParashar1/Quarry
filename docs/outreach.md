@@ -18,6 +18,38 @@ Nothing leaves your machine without an **approved review item**. Sending is a
    `gmail.readonly`. The refresh token is written to `.env` (mode 600) and never printed.
 4. `pnpm quarry gmail status` shows the connected address.
 
+### Several Gmail accounts
+
+Quarry can send from (and read) more than one Gmail account. All of them use the
+same OAuth client:
+
+1. Add each address as a **test user** on the OAuth consent screen
+   (Google Auth Platform → Audience → Test users).
+2. Run `pnpm quarry gmail auth` once per account. With accounts already connected,
+   no argument adds the next one (`user2`, `user3`, …); `quarry gmail auth new@gmail.com`
+   does the same and checks that you signed in with that address. Re-authorise an
+   existing one with `quarry gmail auth user2` (or its address).
+3. `quarry gmail list` shows them; `quarry gmail default user2` picks the default
+   sending account (otherwise `user1`). `quarry gmail remove user2` drops one.
+4. Restart the server.
+
+Tokens live in `.env`: `user1` is `GMAIL_REFRESH_TOKEN` (unchanged), `userN` is
+`GMAIL_REFRESH_TOKEN_N`; the default is `GMAIL_DEFAULT_ACCOUNT` (alias or address).
+An account whose token stops working is listed with its error; the others keep working.
+
+Which account is used:
+- **Compose**: the account you pick (`from`), else the default. Per-account limits:
+  hourly / daily / gap ceilings and `senderDailyLimit`. Per-company spacing
+  (`perDomainPerDay`, `perDomainGapMinutes`) and the 30-day per-person cooldown count
+  across all accounts.
+- **New outreach / referral asks**: the default account. **Follow-ups** go from the
+  account that sent the first mail of the thread.
+- **Reading** (reply and bounce tracking, job-alert emails, emailed verification codes):
+  every connected account.
+- Scheduled mails: the Apps Script must be installed in **each** account you schedule
+  from (see `docs/compose.md`). Mails logged before multi-account (no sender recorded)
+  belong to the default account.
+
 **"Error 403: access_denied … has not completed the Google verification process"**
 means the account you signed in with is not on the app's test-user list. In
 Google Cloud Console → **Google Auth Platform → Audience → Test users**, add that

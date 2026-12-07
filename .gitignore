@@ -18,9 +18,22 @@ my_resume.tex
 **/data/screenshots/
 **/data/apply-failures/
 **/data/compose-attachments/
+**/data/imports/
 .chat-scratch/
 
 # Your personal profile (resume, contact details, preferences). Start from profile.example/.
 profile/
 **/data/backups/
 **/data/logs/
+**/data/universe/
+
+# Your personal resume content, notes and builds (start from resume.example/)
+resume/
+# Personal outreach batches and onboarding staging (the repo is public)
+**/data/onboarding/
+data/batch_*.json
+data/build_*.py
+data/amazon_batch/
+data/fampay/
+data/nvidia/
+data/yc_batch/

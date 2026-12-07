@@ -8,7 +8,7 @@ import { createPageFetcher, embedPending, handleStageEvent, runMatch, runSweep, 
 import { buildApi } from './api.js';
 import { createRegistry } from '@quarry/plugins';
 import { createLazyEmbedder } from '@quarry/embeddings';
-import { createGmail, lazyAutopilotDeps, lazyLLM, lazyOutreachDeps, lazyTailorDeps } from './runtime.js';
+import { createGmailAccounts, lazyAutopilotDeps, lazyLLM, lazyOutreachDeps, lazyTailorDeps } from './runtime.js';
 import { createOrchestrator } from './orchestrator.js';
 import { ChatRunner } from './chat-runner.js';
 import { homedir } from 'node:os';
@@ -29,11 +29,16 @@ export async function bootstrap() {
     await boss.send('orchestrator.tick', { why }, { singletonKey: 'orchestrator', singletonSeconds: 300 }).catch(() => null);
   };
 
-  const gmail = await createGmail(env, limiter).catch((err: unknown) => {
-    log.warn({ err: err instanceof Error ? err.message : String(err) }, 'Gmail login failed; outreach loops disabled');
-    return undefined;
-  });
-  const outreachDeps = lazyOutreachDeps({ env, config, db, log, registry, limiter, gmail });
+  // Every Gmail account in .env; `gmail` is the default one (what single-account code uses).
+  const gmailAccounts = await createGmailAccounts(env, limiter);
+  for (const a of gmailAccounts.list()) {
+    if (!a.connected) log.warn({ account: a.alias, err: a.error }, 'Gmail login failed for this account; it is skipped');
+  }
+  const gmail = gmailAccounts.default();
+  if (!gmail && gmailAccounts.list().length) log.warn('no Gmail account connected; outreach loops disabled');
+  // Reading (job alerts, verification codes, reply tracking) covers every connected account.
+  const gmailReader = gmailAccounts.reader();
+  const outreachDeps = lazyOutreachDeps({ env, config, db, log, registry, limiter, gmail, gmailAccounts });
   const tailorDeps = lazyTailorDeps({ env, config, db, log, registry, limiter });
   const autopilotDeps = lazyAutopilotDeps({ env, config, db, log, outreachDeps, tailorDeps });
   const loops = await registerOutreachWorkers(boss, outreachDeps, { live: env.MODE === 'live', gmailConnected: !!gmail, log });
@@ -42,7 +47,7 @@ export async function bootstrap() {
     if (!(await boss.getQueue('source.alerts').catch(() => null))) await boss.createQueue('source.alerts', { retryLimit: 0, expireInSeconds: 10 * 60 });
     await boss.schedule('source.alerts', '*/30 * * * *');
     await boss.work('source.alerts', { localConcurrency: 1, batchSize: 1 }, async () => {
-      const s = await runAlertSource({ db, registry, log, limiter, dryRun: env.MODE !== 'live', gmail });
+      const s = await runAlertSource({ db, registry, log, limiter, dryRun: env.MODE !== 'live', gmail: gmailReader ?? gmail });
       log.info({ alerts: s }, 'job-alert poll finished');
       return s;
     });
@@ -96,6 +101,8 @@ export async function bootstrap() {
   let applyBrowser: Awaited<ReturnType<typeof launchBrowser>> | null = null;
   const applyDeps = async () => ({
     ...(await outreachDeps()),
+    // Emailed verification codes may land in any connected account.
+    ...(gmailReader ? { gmail: gmailReader } : {}),
     openBrowser: async () => (applyBrowser ??= await launchBrowser({ headless: env.BROWSER_HEADLESS })),
   });
   if (env.MODE === 'live') {
@@ -145,7 +152,7 @@ export async function bootstrap() {
     live: env.MODE === 'live',
     gmailConnected: !!gmail,
     enqueueFetch: (ids: string[]) => enqueueSourceFetches(boss, ids),
-    ...(gmail ? { alerts: () => runAlertSource({ db, registry, log, limiter, dryRun: env.MODE !== 'live', gmail }) } : {}),
+    ...(gmail ? { alerts: () => runAlertSource({ db, registry, log, limiter, dryRun: env.MODE !== 'live', gmail: gmailReader ?? gmail }) } : {}),
     outreach: outreachDeps,
     match,
     sequencer: sequencerDeps,
@@ -255,6 +262,7 @@ export async function bootstrap() {
     screenshotRoot: join(ws ? dirname(ws) : process.cwd(), 'data', 'screenshots'),
     failureRoot: join(ws ? dirname(ws) : process.cwd(), 'data', 'apply-failures'),
     composeAttachmentsDir: join(ws ? dirname(ws) : process.cwd(), 'data', 'compose-attachments'),
+    outreachImportsDir: join(ws ? dirname(ws) : process.cwd(), 'data', 'imports'),
     live: env.MODE === 'live',
     enqueueFetch: (ids) => enqueueSourceFetches(boss, ids),
     config,
@@ -280,6 +288,7 @@ export async function bootstrap() {
       mode: env.MODE,
       url: `http://localhost:${env.PORT}`,
       gmail: gmail?.address ?? null,
+      gmailAccounts: gmailAccounts.list().map((a) => `${a.alias}=${a.address ?? 'error'}${a.isDefault ? '*' : ''}`),
       outreachLoops: loops,
       plugins: registry.list().map((p) => p.manifest.id),
     },

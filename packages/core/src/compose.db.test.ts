@@ -8,8 +8,10 @@ import { createReviewItem, getReviewItem, listContacts, listSentEmails, listThre
 import { createTestDb, testDbAdminUrl, type TestDb } from '@quarry/db/testing';
 import { createFakeProvider, createLLMClient } from '@quarry/llm';
 import actor from '@quarry/actor-gmail-outreach';
-import { cancelScheduled, composeSend, reconcileScheduled, type ComposeDeps } from './compose.js';
-import { runSendTick } from './outreach.js';
+import tracker from '@quarry/tracker-gmail';
+import { cancelScheduled, composeSend, gmailAccountStats, planComposeSchedule, reconcileScheduled, resendSentEmail, type ComposeDeps } from './compose.js';
+import { GmailAccounts } from './gmail-accounts.js';
+import { pollTracker, runSendTick } from './outreach.js';
 import { PluginRegistry } from './plugins.js';
 import { DomainRateLimiter } from './rate-limiter.js';
 import { silentLogger } from './test-utils.js';
@@ -152,6 +154,58 @@ describe.skipIf(!adminUrl)('compose + sent-mail log (postgres)', () => {
     expect((await listSentEmails(t.db, { ids: [b.results[0]!.sentEmailId!] }))[0]!.status).toBe('cancelled');
   });
 
+  // The real case: several roles at one company, drafted separately, going out
+  // spread apart instead of as one blast. The clock is Thu 2026-10-29 14:30 IST.
+  it('pace: every recipient gets its own slot, 3 per company domain a day, the rest roll to the next working day', async () => {
+    const people = ['jane', 'raj', 'mira', 'tom'].map((n) =>
+      recipient({ to: `${n}@acme.com`, toName: n, body: `Hi ${n}, would you refer me for role 4411?` }),
+    );
+    let s = 7;
+    const random = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
+    // Pacing is opt-in in the shipped defaults; this machine's config.yaml turns it on.
+    const policy = { ...config.outreach, pacing: { ...config.outreach.pacing, enabled: true } };
+    const r = await composeSend({ ...deps, policy, random }, { form, recipients: people, pace: true });
+
+    expect(r.results.map((x) => x.status)).toEqual(['scheduled', 'scheduled', 'scheduled', 'scheduled']);
+    expect(gmail.sent()).toHaveLength(0); // nothing goes now; the Apps Script sends each draft
+    expect(gmail.drafts.size).toBe(4);
+
+    const logs = await listSentEmails(t.db);
+    const times = logs.map((l) => l.scheduledFor!).sort((a, b) => a.getTime() - b.getTime());
+    expect(new Set(times.map((d) => d.getTime())).size).toBe(4); // four distinct times, not one shared sendAt
+
+    const ist = (d: Date) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false }).format(d);
+    const day = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(d);
+    // Inside the hard window, on the 5-minute grid, never on the weekend.
+    for (const at of times) {
+      const hhmm = ist(at).slice(-5);
+      expect(hhmm >= '09:30' && hhmm <= '18:30').toBe(true);
+      expect(at.getTime() % (5 * 60_000)).toBe(0);
+      expect(['2026-10-29', '2026-10-30']).toContain(day(at));
+    }
+    // 3 today (the per-domain cap), the 4th rolls to Friday.
+    const byDay = times.reduce<Record<string, number>>((a, at) => ({ ...a, [day(at)]: (a[day(at)] ?? 0) + 1 }), {});
+    expect(byDay).toEqual({ '2026-10-29': 3, '2026-10-30': 1 });
+    // Same company, so at least 45 minutes apart.
+    for (let i = 1; i < times.length; i++) {
+      if (day(times[i]!) !== day(times[i - 1]!)) continue;
+      expect((times[i]!.getTime() - times[i - 1]!.getTime()) / 60_000).toBeGreaterThanOrEqual(45);
+    }
+    // Each draft carries its own send time for the Apps Script to act on.
+    const headers = [...gmail.drafts.values()].map((d) => d.headers['x-quarry-send-at']).sort();
+    expect(headers).toEqual(times.map((t2) => t2.toISOString()).sort());
+  });
+
+  it('pace: a recipient with no slot inside maxDaysAhead is blocked with the reason', async () => {
+    const policy = { ...config.outreach, pacing: { ...config.outreach.pacing, enabled: true, maxDaysAhead: 0, perDomainPerDay: 2 } };
+    const people = ['a', 'b', 'c'].map((n) => recipient({ to: `${n}@acme.com`, toName: n, body: `Hi ${n}, would you refer me for role 4411?` }));
+    const r = await composeSend({ ...deps, policy }, { form, recipients: people, pace: true });
+    expect(r.results.filter((x) => x.status === 'blocked')).toHaveLength(3); // one has no slot, so the batch does not go
+    expect(r.results.some((x) => x.blocking.some((b) => b.includes('No send slot free')))).toBe(true);
+    expect(gmail.drafts.size).toBe(0);
+    expect(await listSentEmails(t.db)).toHaveLength(0);
+  });
+
   it('a past schedule time is refused', async () => {
     const r = await composeSend(deps, { form, recipients: [recipient()], sendAt: '2026-10-28T00:00:00Z' });
     expect(r.results[0]).toMatchObject({ status: 'blocked', blocking: ['The scheduled time is in the past'] });
@@ -190,6 +244,52 @@ describe.skipIf(!adminUrl)('compose + sent-mail log (postgres)', () => {
     });
   });
 
+  describe('resend', () => {
+    const apply = { ...form, purpose: 'apply', role: 'Backend Engineer', jobLink: '', jobPosting: '' };
+    const resume = { filename: 'resume.pdf', contentType: 'application/pdf', path: pdf, resumeVariantId: null };
+    const inbox = () =>
+      recipient({ to: 'careers@acme.com', toName: '', receiverInfo: '', subject: 'Backend Engineer application', body: 'Hi, I am applying for the Backend Engineer role. Resume attached.', variants: [], chosenVariant: null, notes: '', attachments: [resume] });
+    let later: Date;
+    beforeEach(() => {
+      later = new Date(clock.getTime() + 10 * 60_000);
+    });
+
+    it('a mail that failed (Gmail not connected) can be resent as logged; the old row points at the new one', async () => {
+      const failed = await composeSend({ ...deps, gmail: undefined as never }, { form: apply, recipients: [inbox()] });
+      expect(failed.results[0]!.status).toBe('failed');
+      expect(gmail.sent()).toHaveLength(0);
+
+      // Without Resend, the failed row would still trip the "already applied" warning on a plain re-send of a queued row.
+      const out = await resendSentEmail({ ...deps, now: () => later }, failed.results[0]!.sentEmailId!);
+      expect(out.results).toMatchObject([{ status: 'sent', to: 'careers@acme.com' }]);
+      expect(gmail.sent()).toHaveLength(1);
+      const rows = await listSentEmails(t.db);
+      expect(rows.map((r) => r.status).sort()).toEqual(['cancelled', 'sent']);
+      expect(rows.find((r) => r.status === 'cancelled')!.error).toBe(`resent as ${out.results[0]!.sentEmailId}`);
+      expect(rows.find((r) => r.status === 'sent')).toMatchObject({ subject: 'Backend Engineer application', attachments: [expect.objectContaining({ filename: 'resume.pdf' })] });
+    });
+
+    it('overrides the already-applied warning, but a mail that went out cannot be resent', async () => {
+      const first = await composeSend(deps, { form: apply, recipients: [inbox()] });
+      await expect(resendSentEmail(deps, first.results[0]!.sentEmailId!)).rejects.toMatchObject({ statusCode: 409 });
+      expect(gmail.sent()).toHaveLength(1);
+    });
+
+    it('a mail queued a moment ago may still be sending, so it is refused', async () => {
+      const failed = await composeSend({ ...deps, gmail: undefined as never }, { form: apply, recipients: [inbox()] });
+      const [row] = await listSentEmails(t.db);
+      await t.db.execute(sql`update sent_emails set status = 'queued' where id = ${row!.id}`);
+      await expect(resendSentEmail(deps, failed.results[0]!.sentEmailId!)).rejects.toMatchObject({ statusCode: 409 });
+      expect(gmail.sent()).toHaveLength(0);
+    });
+
+    it('refuses when the kept attachment is gone', async () => {
+      const failed = await composeSend({ ...deps, gmail: undefined as never }, { form: apply, recipients: [inbox()] });
+      await t.db.execute(sql`update sent_emails set attachments = '[{"filename":"resume.pdf","contentType":"application/pdf","path":"/nope/resume.pdf"}]'::jsonb`);
+      await expect(resendSentEmail({ ...deps, now: () => later }, failed.results[0]!.sentEmailId!)).rejects.toMatchObject({ statusCode: 410 });
+    });
+  });
+
   it('outreach sent by the send tick lands in the log too', async () => {
     const { id: companyId } = await upsertCompany(t.db, { name: 'Initech', domain: 'initech.com' });
     const { contact } = await upsertContact(t.db, { companyId, name: 'Bob', email: 'bob@initech.com' });
@@ -206,5 +306,149 @@ describe.skipIf(!adminUrl)('compose + sent-mail log (postgres)', () => {
     expect(tick.outcomes[0]!.ok).toBe(true);
     const [log] = await listSentEmails(t.db);
     expect(log).toMatchObject({ source: 'outreach', status: 'sent', toAddress: 'bob@initech.com', input: { factIds: ['exp-1'], confidence: 0.9, decidedBy: 'human' } });
+  });
+
+  describe('several Gmail accounts', () => {
+    let one: ReturnType<typeof fakeGmail>;
+    let two: ReturnType<typeof fakeGmail>;
+    let multi: ComposeDeps;
+    const sendAt = '2026-10-30T03:30:00Z';
+    beforeEach(() => {
+      one = gmail; // the default account, user1
+      two = fakeGmail('two@gmail.com');
+      const accounts = new GmailAccounts([
+        { alias: 'user1', slot: 1, address: 'asha@gmail.com', connected: true, error: null, handle: one },
+        { alias: 'user2', slot: 2, address: 'two@gmail.com', connected: true, error: null, handle: two },
+        { alias: 'user3', slot: 3, address: null, connected: false, error: 'invalid_grant', handle: null },
+      ]);
+      multi = { ...deps, gmail: accounts.default()!, gmailAccounts: accounts };
+    });
+
+    it('from=user2: sent from account two and logged with its address', async () => {
+      const r = await composeSend(multi, { form, recipients: [recipient()], from: 'user2' });
+      expect(r.results[0]!.status).toBe('sent');
+      expect(two.sent()).toHaveLength(1);
+      expect(one.sent()).toHaveLength(0);
+      expect(two.sent()[0]!.headers.from).toContain('two@gmail.com');
+      expect((await listSentEmails(t.db))[0]).toMatchObject({ fromAddress: 'two@gmail.com', status: 'sent' });
+      // Omitted: the default account.
+      await composeSend(multi, { form: { ...form, purpose: 'thanks' }, recipients: [recipient({ to: 'raj@globex.com', company: '' })] });
+      expect(one.sent()).toHaveLength(1);
+      expect((await listSentEmails(t.db, { from: 'ASHA@gmail.com' })).map((x) => x.toAddress)).toEqual(['raj@globex.com']);
+    });
+
+    it('an unknown or disconnected account is a 400 and nothing is written', async () => {
+      await expect(composeSend(multi, { form, recipients: [recipient()], from: 'nobody@gmail.com' })).rejects.toMatchObject({ statusCode: 400 });
+      await expect(composeSend(multi, { form, recipients: [recipient()], from: 'user3' })).rejects.toThrow(/not connected/);
+      expect(await listSentEmails(t.db)).toHaveLength(0);
+    });
+
+    it('a scheduled mail lives in its own account: draft, reconcile and cancel all go there', async () => {
+      const a = await composeSend(multi, { form, recipients: [recipient()], sendAt, from: 'two@gmail.com' });
+      expect(a.results[0]!.status).toBe('scheduled');
+      expect(two.drafts.size).toBe(1);
+      expect(one.drafts.size).toBe(0);
+      expect(await reconcileScheduled(multi)).toMatchObject({ waiting: 1, cancelled: 0 });
+      const [draftId] = [...two.drafts.keys()];
+      two.sendDraft(draftId!, new Date('2026-10-30T03:31:00Z'));
+      expect(await reconcileScheduled(multi)).toMatchObject({ sent: 1 });
+
+      const b = await composeSend(multi, { form: { ...form, purpose: 'thanks' }, recipients: [recipient()], sendAt, from: 'user2' });
+      expect(two.drafts.size).toBe(1);
+      await cancelScheduled(multi, b.results[0]!.sentEmailId!);
+      expect(two.drafts.size).toBe(0);
+      expect((await listSentEmails(t.db, { ids: [b.results[0]!.sentEmailId!] }))[0]!.status).toBe('cancelled');
+    });
+
+    it('a row with no sender (logged before multi-account) reconciles and cancels through the default account', async () => {
+      const a = await composeSend(multi, { form, recipients: [recipient()], sendAt });
+      const b = await composeSend(multi, { form: { ...form, purpose: 'thanks' }, recipients: [recipient()], sendAt });
+      await t.db.execute(sql`update sent_emails set from_address = null`);
+      expect(one.drafts.size).toBe(2);
+      expect(await reconcileScheduled(multi)).toMatchObject({ waiting: 2, cancelled: 0, errors: [] });
+      await cancelScheduled(multi, a.results[0]!.sentEmailId!);
+      expect(one.drafts.size).toBe(1);
+      const [left] = [...one.drafts.keys()];
+      one.sendDraft(left!, new Date('2026-10-30T03:31:00Z'));
+      expect(await reconcileScheduled(multi)).toMatchObject({ sent: 1 });
+      expect((await listSentEmails(t.db, { ids: [b.results[0]!.sentEmailId!] }))[0]!.status).toBe('sent');
+    });
+
+    it('a mail scheduled from an account that is no longer connected is never cancelled by reconcile', async () => {
+      await composeSend(multi, { form, recipients: [recipient()], sendAt, from: 'user2' });
+      await t.db.execute(sql`update sent_emails set from_address = 'gone@gmail.com'`);
+      const r = await reconcileScheduled(multi);
+      expect(r).toMatchObject({ cancelled: 0, sent: 0 });
+      expect(r.errors[0]).toMatch(/gone@gmail.com .* not connected/);
+      expect((await listSentEmails(t.db))[0]!.status).toBe('scheduled');
+      const [row] = await listSentEmails(t.db);
+      await expect(cancelScheduled(multi, row!.id)).rejects.toMatchObject({ statusCode: 503 });
+    });
+
+    it('a follow-up in a thread goes from the account that sent the first mail; new outreach from the default; tracking reads every account', async () => {
+      // The first mail went from account two (a compose mail to a known contact opens a thread).
+      const first = await composeSend(multi, { form: { ...form, purpose: 'thanks' }, recipients: [recipient()], from: 'user2' });
+      const [log] = await listSentEmails(t.db, { ids: [first.results[0]!.sentEmailId!] });
+      const thread = (await listThreads(t.db))[0]!;
+      const fu = await createReviewItem(t.db, {
+        kind: 'followup',
+        pluginId: 'actor-gmail-outreach',
+        jobId: null,
+        contactId: log!.contactId,
+        companyId: log!.companyId,
+        threadId: thread.id,
+        draft: { to: 'jane@acme.com', toName: 'Jane Doe', subject: 'Re: GopherCon follow-up', body: 'Hi Jane, just bumping this up.', gmailThreadId: log!.gmailThreadId, inReplyTo: log!.messageId, references: [log!.messageId!] },
+      });
+      await transitionReviewItem(t.db, fu.id, ['pending'], 'approved', { decided: true, decidedBy: 'human' });
+      await t.db.execute(sql`delete from app_state where key in ('outreach.nextSendAt', 'tracker.gmail.cursor')`); // left by earlier tests
+      const tick = await runSendTick(multi);
+      expect(tick, JSON.stringify(tick)).toMatchObject({ outcomes: [{ ok: true }] });
+      expect(two.sent()).toHaveLength(2);
+      expect(two.sent()[1]!.threadId).toBe(two.sent()[0]!.threadId);
+      expect(one.sent()).toHaveLength(0);
+      expect((await listSentEmails(t.db, { source: ['followup'] }))[0]!.fromAddress).toBe('two@gmail.com');
+
+      // Jane replies in account two: the tracker (reading all accounts) closes the thread.
+      two.receive({ threadId: two.sent()[0]!.threadId, from: 'Jane Doe <jane@acme.com>', subject: 'Re: GopherCon follow-up', body: 'Sure!', at: new Date(clock.getTime() + 60_000) });
+      multi.registry.register(tracker, {});
+      const s = await pollTracker({ ...multi, now: () => new Date(clock.getTime() + 3600_000) }, { since: new Date(clock.getTime() - 86_400_000) });
+      expect(s.replies).toBe(1);
+      expect((await listThreads(t.db))[0]!.state).toBe('replied');
+    });
+
+    it('resend keeps the original sender unless another is picked', async () => {
+      const failed = await composeSend({ ...multi, gmailAccounts: new GmailAccounts([{ alias: 'user2', slot: 2, address: 'two@gmail.com', connected: true, error: null, handle: { ...two, send: undefined } as never }]) }, { form: { ...form, purpose: 'thanks' }, recipients: [recipient()], from: 'user2' });
+      expect(failed.results[0]!.status).toBe('failed');
+      const later = new Date(clock.getTime() + 10 * 60_000);
+      const out = await resendSentEmail({ ...multi, now: () => later }, failed.results[0]!.sentEmailId!);
+      expect(out.results[0]!.status).toBe('sent');
+      expect(two.sent()).toHaveLength(1);
+      expect(one.sent()).toHaveLength(0);
+    });
+
+    it('pacing: per-account daily ceiling, company domains across accounts; per-account counts for the Compose tab', async () => {
+      const policy = { ...config.outreach, pacing: { ...config.outreach.pacing, enabled: true, maxPerDay: 2 } };
+      const p = { ...multi, policy };
+      const day = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(d);
+      // Account one fills its 2 for today (Thu 2026-10-29) with acme + globex.
+      const r1 = await composeSend(p, { form: { ...form, purpose: 'thanks' }, recipients: [recipient(), recipient({ to: 'raj@globex.com', company: '' })], pace: true });
+      expect(r1.results.map((x) => x.status)).toEqual(['scheduled', 'scheduled']);
+      // Account one is full today; account two still has room today.
+      const oneMore = await planComposeSchedule(p, [{ to: 'x@initech.com' }]);
+      expect(day(oneMore.slots[0]!.at!)).toBe('2026-10-30');
+      const twoMore = await planComposeSchedule(p, [{ to: 'x@initech.com' }], undefined, 'user2');
+      expect(twoMore.from).toBe('two@gmail.com');
+      expect(day(twoMore.slots[0]!.at!)).toBe('2026-10-29');
+      // Three acme mails a day in total, whichever account: account two gets one more acme today, not two.
+      const acme = await planComposeSchedule({ ...p, policy: { ...policy, pacing: { ...policy.pacing, perDomainPerDay: 2 } } }, [{ to: 'b@acme.com' }, { to: 'c@acme.com' }], undefined, 'user2');
+      expect(acme.slots.map((s) => day(s.at!))).toEqual(['2026-10-29', '2026-10-30']);
+
+      const stats = await gmailAccountStats({ ...p, now: () => new Date('2026-10-29T12:00:00Z') });
+      expect(stats.map((a) => [a.alias, a.address, a.isDefault, a.sentToday, a.scheduledToday])).toEqual([
+        ['user1', 'asha@gmail.com', true, 0, 2],
+        ['user2', 'two@gmail.com', false, 0, 0],
+        ['user3', null, false, 0, 0],
+      ]);
+    });
   });
 });

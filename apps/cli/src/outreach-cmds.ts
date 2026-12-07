@@ -52,6 +52,9 @@ export interface CmdValues {
   force?: boolean | undefined;
   all?: boolean | undefined;
   yes?: boolean | undefined;
+  map?: string | undefined;
+  sheet?: string | undefined;
+  'dry-run'?: boolean | undefined;
 }
 
 export interface CmdCtx {

@@ -148,6 +148,8 @@ export async function listCompaniesForAtsCheck(
           : undefined,
         // Exclusions tagged by the user are never re-checked.
         sql`not ('excluded' = any(${companies.tags}))`,
+        // Phase 26: universe companies are checked only on demand (Fetch details).
+        eq(companies.tracked, true),
       ),
     )
     .orderBy(sql`${companies.atsCheckedAt} asc nulls first`, asc(companies.name))

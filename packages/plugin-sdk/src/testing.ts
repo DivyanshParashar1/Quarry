@@ -165,6 +165,11 @@ export function fakeGmail(address = 'me@example.com') {
       const m = messages.filter((x) => x.threadId === threadId && x.labelIds.includes('SENT')).at(-1);
       return m ? { id: m.id, threadId, at: m.internalDate } : null;
     },
+    async threadMessages(threadId) {
+      return messages
+        .filter((x) => x.threadId === threadId && !x.labelIds.includes('DRAFT'))
+        .map((m) => ({ id: m.id, threadId: m.threadId, labelIds: m.labelIds, internalDate: m.internalDate, snippet: m.body.slice(0, 120), headers: m.headers }));
+    },
     sendDraft(draftId, at) {
       const m = handle.drafts.get(draftId);
       if (!m) throw new Error(`no draft ${draftId}`);
@@ -208,6 +213,7 @@ export function fakeGmail(address = 'me@example.com') {
             if (t === 'in:sent') return m.labelIds.includes('SENT');
             if (t === 'in:inbox') return m.labelIds.includes('INBOX');
             if (t.startsWith('after:')) return m.internalDate.getTime() / 1000 > Number(t.slice(6));
+            if (t.startsWith('newer_than:') && t.endsWith('d')) return m.internalDate.getTime() > now.t - Number(t.slice(11, -1)) * 86_400_000;
             if (t === '-from:me') return !m.labelIds.includes('SENT');
             if (t.startsWith('from:')) return (m.headers.from ?? '').toLowerCase().includes(t.slice(5).toLowerCase());
             throw new Error(`fakeGmail: unsupported search term ${t}`);

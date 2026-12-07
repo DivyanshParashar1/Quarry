@@ -1,0 +1,111 @@
+[
+ {
+  "id": 664,
+  "name": "Clear",
+  "slug": "cleartax",
+  "website": "https://clear.in/",
+  "all_locations": "Bengaluru, KA, India",
+  "one_liner": "Fintech SaaS platform for invoices, taxes, wealth management & credit.",
+  "team_size": 900,
+  "industry": "Fintech",
+  "launched_at": 1398907674,
+  "isHiring": false,
+  "batch": "Summer 2014",
+  "status": "Active",
+  "regions": [
+   "India",
+   "South Asia",
+   "Remote",
+   "Partly Remote"
+  ],
+  "stage": "Growth",
+  "url": "https://www.ycombinator.com/companies/cleartax"
+ },
+ {
+  "id": 420,
+  "name": "Markupwand",
+  "slug": "markupwand",
+  "website": "http://markupwand.com",
+  "all_locations": "Bengaluru, KA, India",
+  "one_liner": "Convert Design files to working websites automagically",
+  "team_size": 3,
+  "industry": "B2B",
+  "launched_at": 1336096770,
+  "isHiring": false,
+  "batch": "Summer 2012",
+  "status": "Inactive",
+  "regions": [
+   "India",
+   "South Asia"
+  ],
+  "stage": "Early",
+  "url": "https://www.ycombinator.com/companies/markupwand"
+ },
+ {
+  "id": 1266,
+  "name": "Meesho",
+  "slug": "meesho",
+  "website": "http://www.meesho.com",
+  "all_locations": "Bengaluru, KA, India",
+  "one_liner": "Democratizing internet commerce for everyone in India",
+  "team_size": 1450,
+  "industry": "B2B",
+  "launched_at": 1461732013,
+  "isHiring": true,
+  "batch": "Summer 2016",
+  "status": "Public",
+  "regions": [
+   "India",
+   "South Asia",
+   "Remote",
+   "Partly Remote"
+  ],
+  "stage": "Growth",
+  "url": "https://www.ycombinator.com/companies/meesho"
+ },
+ {
+  "id": 651,
+  "name": "Aptible",
+  "slug": "aptible",
+  "website": "https://www.aptible.com",
+  "all_locations": "New York City, NY, USA; Toronto, ON, Canada; New York, NY, USA; Philadelphia, PA, USA; Boston, MA, USA; Indianapolis, IN, USA; Remote",
+  "one_liner": "The No Infrastructure Platform as a Service",
+  "team_size": 25,
+  "industry": "B2B",
+  "launched_at": 1398907581,
+  "isHiring": false,
+  "batch": "Summer 2014",
+  "status": "Acquired",
+  "regions": [
+   "United States of America",
+   "Canada",
+   "America / Canada",
+   "Remote",
+   "Fully Remote"
+  ],
+  "stage": "Growth",
+  "url": "https://www.ycombinator.com/companies/aptible"
+ },
+ {
+  "id": 5,
+  "name": "CircuitHub",
+  "slug": "circuithub",
+  "website": "https://circuithub.com",
+  "all_locations": "London, England, United Kingdom",
+  "one_liner": "On-Demand Electronics Manufacturing",
+  "team_size": 58,
+  "industry": "Industrials",
+  "launched_at": 1322045523,
+  "isHiring": true,
+  "batch": "Winter 2012",
+  "status": "Active",
+  "regions": [
+   "United Kingdom",
+   "Europe",
+   "Remote",
+   "Partly Remote"
+  ],
+  "stage": "Early",
+  "url": "https://www.ycombinator.com/companies/circuithub"
+ }
+]

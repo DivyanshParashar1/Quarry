@@ -32,7 +32,7 @@ import {
   budgetGuardedLlm,
 } from '@quarry/core';
 import { runOrchestratorTick } from '@quarry/orchestrator';
-import { DomainRateLimiter } from '@quarry/core';
+import { DomainRateLimiter, gmailReader } from '@quarry/core';
 import { table } from './format.js';
 import { createRegistry } from '@quarry/plugins';
 import { outreachDeps, tailorDeps } from './runtime.js';
@@ -317,7 +317,8 @@ export async function sequencerDeps(c: CmdCtx, live: boolean): Promise<Sequencer
         : {}),
     },
     tailorDeps: tailorDeps({ env: c.env, config: c.config, db: c.db, log: c.log, live }),
-    applyDeps: { ...out, openBrowser: async () => (holder.browser ??= await launchBrowser({ headless: c.env.BROWSER_HEADLESS })) },
+    // Emailed verification codes may land in any connected account.
+    applyDeps: { ...out, ...(gmailReader(out) ? { gmail: gmailReader(out)! } : {}), openBrowser: async () => (holder.browser ??= await launchBrowser({ headless: c.env.BROWSER_HEADLESS })) },
     async close() {
       await li.closeBrowser();
       await holder.browser?.close?.();
@@ -339,7 +340,7 @@ export async function sweepCommand(v: ReferralValues, c: CmdCtx): Promise<number
         config: c.config,
         live,
         gmailConnected: !!out.gmail,
-        ...(out.gmail ? { alerts: () => runAlertSource({ db: c.db, registry: out.registry, log: c.log, limiter: out.limiter, dryRun: !live, gmail: out.gmail! }) } : {}),
+        ...(out.gmail ? { alerts: () => runAlertSource({ db: c.db, registry: out.registry, log: c.log, limiter: out.limiter, dryRun: !live, gmail: gmailReader(out) ?? out.gmail! }) } : {}),
         outreach: async () => out,
         match: async (jobIds?: string[]) => {
           const e = await embedPending({ db: c.db, embedder, log: c.log });

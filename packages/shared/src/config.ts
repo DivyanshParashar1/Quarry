@@ -37,8 +37,14 @@ const EnvSchema = z.object({
   GMAIL_CLIENT_ID: z.string().optional(),
   GMAIL_CLIENT_SECRET: z.string().optional(),
   GMAIL_REDIRECT_URI: z.string().url().default('http://127.0.0.1:53682/oauth2callback'),
-  /** Written by `quarry gmail auth`. Never logged. */
+  /**
+   * Written by `quarry gmail auth`. Never logged. This is account `user1`;
+   * further accounts live in GMAIL_REFRESH_TOKEN_2, _3, … (read with
+   * `gmailAccountSlots`, since a zod object can't list open-ended keys).
+   */
   GMAIL_REFRESH_TOKEN: z.string().optional(),
+  /** Sending account when none is picked: an alias (`user2`) or an address. Default: user1 / the lowest slot. */
+  GMAIL_DEFAULT_ACCOUNT: z.string().optional(),
 
   /**
    * Phase 8/9: LinkedIn automation runs only when this is true AND the run is
@@ -80,4 +86,42 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
 
 export function resetEnvCache(): void {
   cached = null;
+}
+
+/** One connected-or-configured Gmail account slot in .env (never log `refreshToken`). */
+export interface GmailAccountSlot {
+  /** `user1`, `user2`, … */
+  alias: string;
+  slot: number;
+  refreshToken: string;
+}
+
+const SLOT_KEY_RE = /^GMAIL_REFRESH_TOKEN_(\d+)$/;
+
+/** The .env key that holds slot `n`'s refresh token (`user1` keeps the original key). */
+export function gmailSlotEnvKey(slot: number): string {
+  if (!Number.isInteger(slot) || slot < 1) throw new Error(`invalid Gmail account slot ${slot}`);
+  return slot === 1 ? 'GMAIL_REFRESH_TOKEN' : `GMAIL_REFRESH_TOKEN_${slot}`;
+}
+
+/**
+ * Every Gmail account in the environment, lowest slot first: `user1` is
+ * GMAIL_REFRESH_TOKEN, `userN` (N >= 2) is GMAIL_REFRESH_TOKEN_N. Gaps are
+ * fine (1, 2, 5); empty values are skipped. Pass `process.env` (the parsed
+ * Env drops the numbered keys).
+ */
+export function gmailAccountSlots(source: Record<string, string | undefined> = process.env): GmailAccountSlot[] {
+  const out: GmailAccountSlot[] = [];
+  const first = source.GMAIL_REFRESH_TOKEN?.trim();
+  if (first) out.push({ alias: 'user1', slot: 1, refreshToken: first });
+  for (const [key, value] of Object.entries(source)) {
+    const m = SLOT_KEY_RE.exec(key);
+    if (!m) continue;
+    const slot = Number(m[1]);
+    const token = value?.trim();
+    // `_02` is not a second spelling of `_2`: only the canonical key counts.
+    if (!Number.isSafeInteger(slot) || slot < 2 || !token || key !== gmailSlotEnvKey(slot)) continue;
+    out.push({ alias: `user${slot}`, slot, refreshToken: token });
+  }
+  return out.sort((a, b) => a.slot - b.slot);
 }

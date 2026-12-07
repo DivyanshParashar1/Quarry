@@ -61,9 +61,14 @@ import { checkAntigravityCli, checkClaudeCli, checkCodexCli } from '@quarry/llm'
 import { importCompanies, parseCompaniesCsv } from './companies.js';
 import { fmtDate, table } from './format.js';
 import { createRegistry } from '@quarry/plugins';
-import { createEmbedder, createGmail, createLLM, outreachDeps, tailorDeps } from './runtime.js';
+import { createEmbedder, createGmailReader, createLLM, outreachDeps, tailorDeps } from './runtime.js';
 import { CmdError, contactsCommand, outreachCommand, reviewCommand } from './outreach-cmds.js';
-import { gmailAuth } from './gmail-auth.js';
+import { onboardCommand } from './onboard-cmd.js';
+import { outreachImportCommand } from './outreach-import-cmd.js';
+import { GMAIL_SUBCOMMANDS, gmailCommand } from './gmail-cmds.js';
+import { resumeBuildCommand, resumeContentCommand } from './resume-build-cmd.js';
+import { bouncesCommand, standbyCommand } from './standby-cmds.js';
+import { UNIVERSE_HELP, universeCommand } from './universe-cmds.js';
 import { applyCommand, sweepCommand, linkedinCommand, orchestratorCommand, pipelineCommand, referralsCommand, sequencerDeps } from './referral-cmds.js';
 
 const HELP = `quarry — Quarry CLI
@@ -115,6 +120,23 @@ Usage:
       then rewrite only its Technical Skills for the job, kept if the ATS score holds.
       An earlier decision is reused unless --force. Empty library → full per-job tailor.
       Requires \`latexmk\` (TeX Live) on PATH.
+  quarry resume-build --spec <file.json> [--out <dir>]
+  quarry resume-build --company "<what it builds, optional JD>" [--out <dir>]
+      One tailored one-page resume from Quarry's own resume/ folder: the LLM drafts bullets from each entry's
+      feature notes (--company), code lints, assembles and fits one full page, then an LLM reviewer must approve
+      it (otherwise the whole cycle repeats, up to 3 times). Output defaults to resume/builds/<slug>/.
+      Requires \`latexmk\`.
+  quarry resume-content import --from <resume-pile dir> [--out <dir>] [--rules <file>] [--force]
+      Copy resume-pile into Quarry's resume/ folder (templates, section .tex files, per-entry feature notes
+      drafted by the LLM, rules.yaml). Never overwrites an existing folder without --force.
+  quarry onboard [--resume <file>]... [--github <url>]... [--about <text>] [--apply]
+  quarry onboard apply <id> [--projects a,b] [--experience a,b]
+      Turn your resumes (.pdf .tex .txt .md), GitHub repo/profile links and a few lines about you into your
+      resume/ folder. The LLM drafts the heading, education, jobs and projects (one .tex and one feature
+      notes file each); every number must appear in the source it cites, anything it cannot back is left
+      out and listed. Output is staged in data/onboarding/<id>/; nothing touches resume/ until --apply or
+      \`onboard apply <id>\`, which first copies an existing resume/ to data/backups/resume-<timestamp>/.
+      GITHUB_TOKEN (optional) raises GitHub's rate limit. See docs/onboarding.md.
   quarry resumes generate [--retire] | list [--all] | bench [--pick]
       Resume library (Phase 16): render every project combo (resumes.projectsPerResume)
       + profile/resume/base/*.yaml once; --retire = scrap & regenerate. list = library
@@ -138,7 +160,12 @@ Usage:
       Show the provider/model per task and check the provider is reachable (no model call).
 
 Outreach (nothing is sent without an approved review item; dry run unless --live or MODE=live):
-  quarry gmail auth | status         Connect your Gmail (OAuth, local) / show the connected account.
+  quarry gmail auth [user2|email]    Connect a Gmail account (OAuth, local). No argument: user1, or the next
+                                     free slot (another account). userN / an email re-authorises that account.
+  quarry gmail list | status         The connected accounts (* = default sending account); tokens never shown.
+  quarry gmail default <user2|email> Set the default sending account (GMAIL_DEFAULT_ACCOUNT).
+  quarry gmail remove <user2|email> [--force]
+                                     Delete that account's token from .env (refused while it has scheduled mail).
   quarry contacts add --company <name> --name <full name> [--role] [--email] [--linkedin] [--domain]
   quarry contacts import <file.xlsx|file.csv> [--yes]
       Any contact sheet, or LinkedIn's Connections.csv export (Settings → Data privacy →
@@ -150,11 +177,20 @@ Outreach (nothing is sent without an approved review item; dry run unless --live
       LLM-draft an email into the review queue.
   quarry review list [--all] | show <id> | edit <id> [--subject] [--to] [--body-file <path>]
   quarry review approve <id> [--override-company-cap] | reject <id> [--reason <text>]
+  quarry outreach import <file.xlsx|file.csv> --map companyName=<col>,contactEmail=<col>[,contactName=<col>,role=<col>,website=<col>,notes=<col>+<col>] [--sheet <name>] [--dry-run]
+      Import your own outreach list (any columns): per-row status incl. already contacted; see docs/outreach-import.md.
   quarry outreach send [--live] [--watch]
       Send approved emails (one per run; --watch keeps going, respecting caps and spacing).
   quarry outreach followups           Draft due follow-ups for review.
   quarry outreach track               Check Gmail for replies and bounces.
   quarry outreach threads
+  quarry standby list | remove <id>
+  quarry standby add <built.json> [--for-domain <d>] [--rank <n>] [--attach <uploadId>] [--from <account>] [--purpose apply] [--yes]
+      Bounce backfill: pre-approved compose mails ([{to, company, role, subject, body}]) parked without a slot.
+      When a compose mail bounces, one is scheduled from the same account under the same pacing
+      (outreach.backfill.enabled). --for-domain: preferred when that domain's mail bounces.
+  quarry bounces [--detect] [--live]
+      Bounced compose mails and what replaced them; --detect checks Gmail now (and backfills).
 
 Applications (Greenhouse, Lever, Ashby, SmartRecruiters, Workday, SuccessFactors, Taleo):
   quarry apply draft <jobId> [--no-preview]
@@ -215,6 +251,15 @@ async function main(argv: string[]): Promise<number> {
     options: {
       plugin: { type: 'string' },
       company: { type: 'string' },
+      spec: { type: 'string' },
+      out: { type: 'string' },
+      rules: { type: 'string' },
+      resume: { type: 'string', multiple: true },
+      github: { type: 'string', multiple: true },
+      about: { type: 'string' },
+      apply: { type: 'boolean' },
+      projects: { type: 'string' },
+      experience: { type: 'string' },
       concurrency: { type: 'string' },
       q: { type: 'string' },
       limit: { type: 'string' },
@@ -254,13 +299,38 @@ async function main(argv: string[]): Promise<number> {
       recheck: { type: 'boolean' },
       since: { type: 'string' },
       dump: { type: 'string' },
+      // Phase 26: company universe
+      tech: { type: 'string' },
+      segment: { type: 'string' },
+      city: { type: 'string' },
+      investor: { type: 'string' },
+      industry: { type: 'string' },
+      hq: { type: 'string' },
+      priority: { type: 'string' },
+      'founded-from': { type: 'string' },
+      'founded-to': { type: 'string' },
+      'has-jobs': { type: 'boolean' },
+      sort: { type: 'string' },
+      json: { type: 'boolean' },
+      lei2: { type: 'string' },
+      rr: { type: 'string' },
+      url: { type: 'string' },
+      // Bounce backfill
+      'for-domain': { type: 'string' },
+      rank: { type: 'string' },
+      attach: { type: 'string' },
+      from: { type: 'string' },
+      purpose: { type: 'string' },
+      detect: { type: 'boolean' },
+      map: { type: 'string' },
+      sheet: { type: 'string' },
       verbose: { type: 'boolean', short: 'v' },
       help: { type: 'boolean', short: 'h' },
     },
   });
   const [cmd, sub, arg] = positionals;
   if (!cmd || values.help || cmd === 'help') {
-    process.stdout.write(HELP);
+    process.stdout.write(HELP + UNIVERSE_HELP);
     return 0;
   }
 
@@ -289,6 +359,10 @@ async function main(argv: string[]): Promise<number> {
       return 0;
     }
 
+    if (cmd === 'universe' || (cmd === 'companies' && ['find', 'show', 'priority', 'link'].includes(sub ?? ''))) {
+      return await universeCommand(cmd, sub, positionals.slice(2), values, { db, env, config, log });
+    }
+
     if (cmd === 'companies' && sub === 'list') {
       const rows = await listSourceTargets(db, { includePaused: true });
       console.log(
@@ -313,7 +387,8 @@ async function main(argv: string[]): Promise<number> {
     if (cmd === 'fetch') {
       const code = await fetchCommand(values, db, env.DATABASE_URL, env.MODE, log, config);
       if (values['no-alerts'] || values.company || (values.plugin && values.plugin !== ALERT_SOURCE_ID)) return code;
-      const gmail = await createGmail(env, new DomainRateLimiter()).catch(() => undefined);
+      // Job alerts may land in any connected account.
+      const gmail = await createGmailReader(env, new DomainRateLimiter()).catch(() => undefined);
       if (!gmail) {
         if (values.plugin === ALERT_SOURCE_ID) throw new CmdError('Gmail is not connected; run `quarry gmail auth`');
         return code;
@@ -322,7 +397,7 @@ async function main(argv: string[]): Promise<number> {
       return code === 0 || alerts === 0 ? 0 : 1;
     }
     if (cmd === 'gmail' && sub === 'alerts') {
-      const gmail = await createGmail(env, new DomainRateLimiter());
+      const gmail = await createGmailReader(env, new DomainRateLimiter());
       if (!gmail) throw new CmdError('Gmail is not connected; run `quarry gmail auth`');
       if (values.dump) {
         const body = await gmail.getMessageBody!(values.dump);
@@ -397,6 +472,10 @@ async function main(argv: string[]): Promise<number> {
       return await tailorCommand(sub, !!values.force, env, config, db, log);
     }
 
+    if (cmd === 'resume-build') return await resumeBuildCommand(values, { env, config, db, log });
+    if (cmd === 'onboard') return await onboardCommand(sub, arg, values, { env, config, db, log });
+    if (cmd === 'resume-content') return await resumeContentCommand(sub, values, { env, config, db, log });
+
     if (cmd === 'resumes') {
       return await resumesCommand(sub, { retire: !!values.retire, all: !!values.all, pick: !!values.pick }, env, config, db, log);
     }
@@ -460,17 +539,12 @@ async function main(argv: string[]): Promise<number> {
       return 0;
     }
     if (cmd === 'review') return await reviewCommand(sub, arg, values, cmdCtx);
+    if (cmd === 'outreach' && sub === 'import') return await outreachImportCommand(arg, values, cmdCtx);
     if (cmd === 'outreach') return await outreachCommand(sub, values, cmdCtx);
-    if (cmd === 'gmail' && sub === 'auth') {
-      const envPath = findUp('.env') ?? resolve('.env');
-      const address = await gmailAuth(env, envPath, (s) => console.log(s));
-      console.log(`Connected ${address}. Token saved to ${envPath} (mode 600).`);
-      return 0;
-    }
-    if (cmd === 'gmail' && sub === 'status') {
-      const gmail = await createGmail(env, new DomainRateLimiter());
-      console.log(gmail ? `connected: ${gmail.address} · mode ${env.MODE}` : 'Gmail not connected. Run `quarry gmail auth`.');
-      return gmail ? 0 : 1;
+    if (cmd === 'standby') return await standbyCommand(sub, arg, values, cmdCtx);
+    if (cmd === 'bounces') return await bouncesCommand(values, cmdCtx);
+    if (cmd === 'gmail' && (GMAIL_SUBCOMMANDS as readonly string[]).includes(sub ?? '')) {
+      return await gmailCommand(sub, arg, values, { env, db });
     }
 
     if (cmd === 'jobs' && sub === 'list') {
@@ -965,7 +1039,7 @@ async function discoverCompaniesCommand(
 }
 
 async function alertsCommand(
-  gmail: NonNullable<Awaited<ReturnType<typeof createGmail>>>,
+  gmail: NonNullable<Awaited<ReturnType<typeof createGmailReader>>>,
   values: { since?: string | undefined },
   db: Db,
   log: Log,

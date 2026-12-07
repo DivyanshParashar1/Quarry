@@ -1,16 +1,21 @@
-import type { AppConfig, Env, LLMClient, Logger } from '@quarry/shared';
+import { gmailAccountSlots, type AppConfig, type Env, type LLMClient, type Logger } from '@quarry/shared';
 import { recordLlmCall, type DB } from '@quarry/db';
 import { createLazyEmbedder } from '@quarry/embeddings';
 import { createLLMFromConfig } from '@quarry/llm';
-import { budgetGuardedLlm, createDnsResolver, createGmailClient, type AutopilotRunDeps, type DomainRateLimiter, type OutreachDeps, type PluginRegistry, type TailorRunDeps } from '@quarry/core';
+import { budgetGuardedLlm, connectGmailAccounts, createDnsResolver, GmailAccounts, type AutopilotRunDeps, type DomainRateLimiter, type OutreachDeps, type PluginRegistry, type TailorRunDeps } from '@quarry/core';
 import type { GmailHandle } from '@quarry/plugin-sdk';
 
-export async function createGmail(env: Env, limiter: DomainRateLimiter): Promise<GmailHandle | undefined> {
-  if (!env.GMAIL_CLIENT_ID || !env.GMAIL_CLIENT_SECRET || !env.GMAIL_REFRESH_TOKEN) return undefined;
-  return createGmailClient(
-    { clientId: env.GMAIL_CLIENT_ID, clientSecret: env.GMAIL_CLIENT_SECRET, redirectUri: env.GMAIL_REDIRECT_URI, refreshToken: env.GMAIL_REFRESH_TOKEN },
-    limiter,
-  );
+/**
+ * Every Gmail account in .env (GMAIL_REFRESH_TOKEN = user1, GMAIL_REFRESH_TOKEN_N = userN).
+ * One that fails to connect is listed with its error; the rest still work.
+ * Numbered slots are read from process.env (the parsed Env only knows user1).
+ */
+export async function createGmailAccounts(env: Env, limiter: DomainRateLimiter, source: Record<string, string | undefined> = process.env): Promise<GmailAccounts> {
+  if (!env.GMAIL_CLIENT_ID || !env.GMAIL_CLIENT_SECRET) return new GmailAccounts([]);
+  const slots = gmailAccountSlots({ ...source, ...(env.GMAIL_REFRESH_TOKEN ? { GMAIL_REFRESH_TOKEN: env.GMAIL_REFRESH_TOKEN } : {}) });
+  return connectGmailAccounts({ clientId: env.GMAIL_CLIENT_ID, clientSecret: env.GMAIL_CLIENT_SECRET, redirectUri: env.GMAIL_REDIRECT_URI }, slots, limiter, {
+    defaultAccount: env.GMAIL_DEFAULT_ACCOUNT ?? source.GMAIL_DEFAULT_ACCOUNT ?? null,
+  });
 }
 
 /** Outreach deps built once, on first use (the LLM client and Gmail login are lazy). */
@@ -22,6 +27,7 @@ export function lazyOutreachDeps(o: {
   registry: PluginRegistry;
   limiter: DomainRateLimiter;
   gmail: GmailHandle | undefined;
+  gmailAccounts?: GmailAccounts;
 }): () => Promise<OutreachDeps> {
   let cached: OutreachDeps | null = null;
   return async () =>
@@ -35,6 +41,7 @@ export function lazyOutreachDeps(o: {
       dns: createDnsResolver(),
       llm: createLLMFromConfig(o.env, o.config, { log: o.log, onCall: (rec) => recordLlmCall(o.db, rec) }),
       ...(o.gmail ? { gmail: o.gmail } : {}),
+      ...(o.gmailAccounts ? { gmailAccounts: o.gmailAccounts } : {}),
     });
 }
 

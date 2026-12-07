@@ -193,6 +193,66 @@ export const appConfigSchema = z
         followupDays: z.array(z.number().positive()).max(5).default([1]),
         /** Hard ceiling on follow-ups per thread. */
         maxFollowups: z.number().int().min(0).max(5).default(1),
+        /**
+         * Pacing for scheduled sends (deliverability, user-approved 2026-11-17).
+         * A hard local-time window, ceilings per hour / day / recipient domain,
+         * and a random gap between mails; slots are picked at random inside the
+         * window, never outside it. See `packages/core/src/pacing.ts`.
+         */
+        pacing: z
+          .object({
+            /**
+             * Off by default, like the other product caps: the shipped
+             * behaviour stays `spacingMinutes` with no window. This machine's
+             * `config.yaml` turns it on. On, it governs both send paths.
+             */
+            enabled: z.boolean().default(false),
+            /** IANA zone the window below is written in. */
+            timezone: z.string().min(1).default('Asia/Kolkata'),
+            /** Hard boundary, local `HH:MM`. Nothing is ever scheduled outside it. */
+            windowLocal: z
+              .tuple([z.string().regex(/^\d{2}:\d{2}$/), z.string().regex(/^\d{2}:\d{2}$/)])
+              .default(['09:30', '18:30'])
+              .refine(([a, b]) => a < b, 'the window must open before it closes'),
+            /** Allowed weekdays, 1 = Monday … 7 = Sunday. */
+            days: z.array(z.number().int().min(1).max(7)).min(1).default([1, 2, 3, 4, 5]),
+            /** Ceiling on mails per local day. */
+            maxPerDay: z.number().int().min(1).default(30),
+            /** Ceiling on mails in any rolling 60 minutes. */
+            maxPerHour: z.number().int().min(1).default(5),
+            /** Random gap between consecutive mails, in minutes [min, max]. */
+            gapMinutes: z
+              .tuple([z.number().min(1), z.number().min(1)])
+              .default([8, 24])
+              .refine(([a, b]) => a <= b, 'min must be <= max'),
+            /** Ceiling on mails to one recipient domain per local day. */
+            perDomainPerDay: z.number().int().min(1).default(3),
+            /** Minimum gap between two mails to the same recipient domain, in minutes. */
+            perDomainGapMinutes: z.number().int().min(0).default(45),
+            /** Slots round up to this; match the Apps Script trigger interval (5 min). */
+            gridMinutes: z.number().int().min(1).max(60).default(5),
+            /** Daily ceilings for the first sending days, lowest first. Empty = no ramp. */
+            warmupPerDay: z.array(z.number().int().min(1)).max(30).default([15, 18, 21, 24, 27]),
+            /** A slot is never less than this many minutes from now. */
+            leadMinutes: z.number().int().min(0).default(10),
+            /** How many days ahead a batch may spill before the rest is refused. */
+            maxDaysAhead: z.number().int().min(0).max(30).default(7),
+          })
+          .strict()
+          .default({}),
+        /**
+         * Bounce backfill: when a compose mail bounces (address not found), one
+         * pre-approved standby mail is scheduled in its place from the same
+         * account, under the same pacing. Off by default.
+         */
+        backfill: z
+          .object({
+            enabled: z.boolean().default(false),
+            /** Ceiling on backfills per local day per sending account. */
+            maxPerDay: z.number().int().min(0).default(10),
+          })
+          .strict()
+          .default({}),
       })
       .strict()
       .default({}),

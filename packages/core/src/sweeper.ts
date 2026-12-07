@@ -5,6 +5,7 @@ import { runApplyTick, type ApplyDeps } from './apply.js';
 import { expireDeadlines, runDeadlines, type DeadlineDeps } from './deadline-runner.js';
 import { draftDueFollowups, pollTracker, type OutreachDeps } from './outreach.js';
 import { reconcileScheduled } from './compose.js';
+import { detectComposeBounces } from './backfill.js';
 import { advancePipelineJob, autoApproveFollowups, runSequencer, type SequencerDeps } from './sequencer.js';
 import type { StageEvent } from './triggers.js';
 
@@ -94,6 +95,18 @@ export async function runSweep(deps: SweepDeps, opts: { reason?: string } = {}):
     await run('track', deps.gmailConnected && deps.outreach ? null : 'Gmail not connected', async () => pollTracker(await deps.outreach!()));
     // Phase 24: scheduled compose mails the Apps Script sent (or the user deleted) while Quarry was off.
     await run('scheduled', deps.gmailConnected && deps.outreach ? null : 'Gmail not connected', async () => reconcileScheduled(await deps.outreach!()));
+    // Bounce backfill: compose mails that bounced, and (outreach.backfill.enabled) a standby mail in each freed slot.
+    await run('bounces', deps.gmailConnected && deps.outreach ? null : 'Gmail not connected', async () => {
+      const r = await detectComposeBounces(await deps.outreach!());
+      return {
+        checked: r.checked,
+        bounced: r.bounced.length,
+        backfill: r.backfill.skipped ?? r.backfill.outcomes.map((o) => o.status),
+        ...(r.ambiguous.length ? { ambiguous: r.ambiguous.length } : {}),
+        ...(r.errors.length ? { errors: r.errors } : {}),
+        ...(r.skipped ? { skipped: r.skipped } : {}),
+      };
+    });
 
     // --- LLM: autopilot only ----------------------------------------------------
     await run('deadlines', null, async () => {

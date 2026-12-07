@@ -27,6 +27,7 @@
     "@quarry/matcher-default": "workspace:*",
     "@quarry/plugins": "workspace:*",
     "@quarry/orchestrator": "workspace:*",
+    "@quarry/resume-builder": "workspace:*",
     "@quarry/shared": "workspace:*",
     "@quarry/source-ashby": "workspace:*",
     "@quarry/source-gmail-alerts": "workspace:*",

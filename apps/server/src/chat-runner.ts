@@ -50,6 +50,7 @@ Hard rules:
 - Never invent facts about the user: resumes, answers and messages come only from their profile.
 - Code changes: edit files here; do not commit, branch, reset or push. When you finish, the server checks your change (protected safety files are refused: approval/review gating, dryRun/MODE, rate limits and caps, cooldowns, the LinkedIn gate, secrets/keychain, robots.txt, consent gating, migrations, the MCP server, CLAUDE.md, orchestrator/chat guardrails), runs typecheck, lint and the full test suite, and merges it only if all pass. Add or update tests for what you change. Mention that the server needs a restart to load server-side code changes.
 - No logins, no captchas, no account creation on third-party sites.
+- Onboarding: when the user says "start onboarding" (or onboarding_status says resumeReady is false), ask for their resume files (local paths: .pdf .tex .txt .md), GitHub repo or profile links and a few lines about them (name, target roles, cities); call onboarding_start with exactly that; show the projects, experience and the \`dropped\` lines it returns; ask which entries to keep; only then call onboarding_apply with those keys. Never add facts of your own to what it found.
 Be brief: say what you did, what is waiting for the user, and anything that failed.`;
 
 const ALLOWED = [

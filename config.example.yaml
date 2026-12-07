@@ -60,3 +60,30 @@ plugins:
       linespreadStep: 0.03
       maxShortenRounds: 2 # then the LLM shortens the longest bullets (guardrailed)
       shortenBullets: 4   # bullets per round
+
+# Pacing for scheduled sends (deliverability). What gets a personal account
+# filtered is the shape of its sending, not the volume alone: bursts, 03:00
+# sends, four mails to one company back to back, or a jump from no cold mail
+# to thirty a day. Slots are random inside the window and never outside it.
+# Set enabled: false to send scheduled mail exactly when asked instead.
+# outreach:
+#   pacing:
+#     enabled: true
+#     timezone: Asia/Kolkata
+#     windowLocal: ['09:30', '18:30']   # hard boundary, local time
+#     days: [1, 2, 3, 4, 5]             # 1 = Monday
+#     maxPerDay: 30
+#     maxPerHour: 5                     # any rolling 60 minutes
+#     gapMinutes: [8, 24]               # random gap between two sends
+#     perDomainPerDay: 3                # several roles at one company
+#     perDomainGapMinutes: 45
+#     gridMinutes: 5                    # match the Apps Script trigger
+#     warmupPerDay: [15, 18, 21, 24, 27]
+#     leadMinutes: 10
+#     maxDaysAhead: 7
+#   # Bounce backfill: when a compose mail bounces ("Address not found"), schedule
+#   # one pre-approved standby mail (`quarry standby add`) in its slot, from the
+#   # same account and under the same pacing. Off by default.
+#   backfill:
+#     enabled: true
+#     maxPerDay: 10                     # backfills per day per sending account

@@ -1,3 +1,6 @@
+import { mkdtemp, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
@@ -17,6 +20,10 @@ function fakeApi(responses: Record<string, unknown> = {}) {
     },
     async send(method, path, body) {
       calls.push({ method, path, body });
+      return { ok: true, path } as never;
+    },
+    async sendForm(path, form) {
+      calls.push({ method: 'POST', path, body: [...form.entries()].map(([k, v]) => [k, typeof v === 'string' ? v : `file:${v.name}:${v.size}`]) });
       return { ok: true, path } as never;
     },
   };
@@ -48,7 +55,7 @@ describe('quarry MCP server', () => {
     const { tools } = await client.listTools();
     const names = tools.map((t) => t.name).sort();
     expect(names).toEqual(
-      expect.arrayContaining(['add_company', 'add_contact', 'approve', 'draft_outreach', 'edit_draft', 'find_emails', 'get_job', 'list_jobs', 'list_resume_variants', 'pipeline_status', 'profile_get', 'profile_update_fact', 'reject', 'review_queue', 'run_autopilot', 'run_source', 'tailor_resume', 'discover_ats', 'discover_companies', 'recent_companies', 'fan_out_referrals', 'referral_status', 'infer_deadline', 'draft_application', 'advance_job', 'expire_job', 'tag_company']),
+      expect.arrayContaining(['add_company', 'add_contact', 'approve', 'draft_outreach', 'edit_draft', 'find_emails', 'get_job', 'list_jobs', 'list_resume_variants', 'pipeline_status', 'profile_get', 'profile_update_fact', 'reject', 'review_queue', 'run_autopilot', 'run_source', 'tailor_resume', 'discover_ats', 'discover_companies', 'recent_companies', 'fan_out_referrals', 'referral_status', 'infer_deadline', 'draft_application', 'advance_job', 'expire_job', 'tag_company', 'find_companies', 'get_company']),
     );
     // Only `approve` may be destructive.
     expect(tools.filter((t) => t.annotations?.destructiveHint).map((t) => t.name)).toEqual(['approve']);
@@ -73,6 +80,24 @@ describe('quarry MCP server', () => {
     expect(calls[4]).toMatchObject({ method: 'POST', path: '/api/companies/discover-ats', body: { name: 'Walmart', domain: 'walmart.com', save: true } });
     await client.callTool({ name: 'discover_companies', arguments: { list: 'yc', maxNew: 5 } });
     expect(calls[5]).toMatchObject({ method: 'POST', path: '/api/discovery/run', body: { list: 'yc', maxNew: 5 } });
+  });
+
+  it('onboarding tools upload local resume files, apply a staged run and read the status', async () => {
+    const { api, calls } = fakeApi({ '/api/onboarding/status': { resumeReady: false } });
+    const { client } = await connect(api);
+    const file = join(await mkdtemp(join(tmpdir(), 'quarry-mcp-')), 'resume.txt');
+    await writeFile(file, 'Jane Doe');
+    await client.callTool({ name: 'onboarding_start', arguments: { about: 'Jane', links: ['https://github.com/a/b', 'https://example.com'], files: [file] } });
+    expect(calls[0]).toEqual({
+      method: 'POST',
+      path: '/api/onboarding/start',
+      body: [['about', 'Jane'], ['links[]', 'https://github.com/a/b'], ['links[]', 'https://example.com'], ['files', 'file:resume.txt:8']],
+    });
+    await client.callTool({ name: 'onboarding_apply', arguments: { id: ID, projects: ['a'] } });
+    expect(calls[1]).toMatchObject({ method: 'POST', path: `/api/onboarding/${ID}/apply`, body: { projects: ['a'] } });
+    expect(text(await client.callTool({ name: 'onboarding_status', arguments: {} }))).toContain('"resumeReady": false');
+    const missing = await client.callTool({ name: 'onboarding_start', arguments: { files: [join(file, 'nope.pdf')] } });
+    expect(missing.isError).toBe(true);
   });
 
   it('reports API errors as tool errors', async () => {

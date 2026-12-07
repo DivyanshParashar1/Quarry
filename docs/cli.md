@@ -20,6 +20,12 @@ Commands that could cause an external side effect are **dry runs** unless you pa
 | `discover_ats --recheck [--limit <n>]` | Re-detect companies not checked in `discovery.recheckDays`. |
 | `discover_companies --list <yc\|gcc-journal\|wellfound\|internshala\|hirect> [--max-new <n>] [--dry-run] [--concurrency <n>]` | Crawl a company list. |
 | `discover_companies --all` | Every enabled list (the nightly job). |
+| `universe import gleif [--lei2 <f> --rr <f>] [--dry-run]` | Phase 26: Indian companies + LLPs from GLEIF into the company universe (see docs/companies.md). |
+| `universe import <yc\|wikipedia:unicorns\|wikipedia:it\|gcc-journal\|vc:<name>\|vc\|lists> [--url] [--dry-run]` | Brand lists; gcc-journal and vc:* are read by the LLM. |
+| `universe stats` / `universe facets` | Counts / recompute every company's filters. |
+| `companies find [--q --tech --segment --city --state --list --investor --industry --hq --founded-from --founded-to --priority --has-jobs --sort --limit --json]` | Query the company universe. |
+| `companies show <name\|id>` / `companies priority <name\|id> high\|normal\|low\|none` | Detail (entities, lists) / your priority. |
+| `companies link <CIN\|LLPIN\|LEI> <company\|none>` | Move a registered entity to another company; survives re-imports. |
 
 ## Jobs, profile, matching
 
@@ -49,7 +55,10 @@ Commands that could cause an external side effect are **dry runs** unless you pa
 
 | Command | Does |
 |---|---|
-| `gmail auth` / `gmail status` | Connect Gmail (local OAuth) / show the connected address. |
+| `gmail auth [user2\|email]` | Connect a Gmail account (local OAuth). No argument: `user1`, or the next free slot when one exists (adds an account). `userN` / an email re-authorises that account; an email that isn't connected yet goes to the next free slot and the signed-in Google account must be that address. Refuses an address already connected in another slot. |
+| `gmail list` / `gmail status` | Every account (`user1`, `user2`, …), its address, `*` on the default sender, connected or the error. Tokens are never shown. |
+| `gmail default <user2\|email>` | Set the default sending account (`GMAIL_DEFAULT_ACCOUNT` in `.env`). |
+| `gmail remove <user2\|email> [--force]` | Delete that account's token line from `.env`. Refused while mail scheduled from it is waiting (says how many) unless `--force`. |
 | `contacts add --company <name> --name <full name> [--role] [--email] [--linkedin] [--domain]` | Add one contact. |
 | `contacts import <file.xlsx\|file.csv> [--yes]` | Import a sheet or LinkedIn `Connections.csv`; preview first, `--yes` writes. |
 | `contacts list [--company <name>]` | List contacts. |

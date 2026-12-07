@@ -8,12 +8,16 @@ import { getActiveProfile, getResumeVariant, getSentEmail, listSentEmails, sentE
 import {
   APPS_SCRIPT,
   cancelScheduled,
+  resendSentEmail,
   composeFormSchema,
   composeProjects,
   composeRecipientInputSchema,
   composeResearchInputSchema,
   composeSend,
+  detectComposeBounces,
   generateCompose,
+  gmailAccountStats,
+  planComposeSchedule,
   readJobPosting,
   researchCompany,
   reconcileScheduled,
@@ -51,13 +55,20 @@ export function registerComposeRoutes(app: FastifyInstance, o: ComposeRouteOptio
   };
   const signature = (o.config.plugins['actor-gmail-outreach'] as { signature?: string } | undefined)?.signature ?? '';
 
+  /** Every Gmail account with today's counts (read-only; tokens never leave .env). */
+  const accountsFor = async (d: OutreachDeps | null) =>
+    d ? gmailAccountStats({ db, policy: o.config.outreach, ...(d.gmail ? { gmail: d.gmail } : {}), ...(d.gmailAccounts ? { gmailAccounts: d.gmailAccounts } : {}) }) : [];
+
+  app.get('/api/gmail/accounts', async () => {
+    const d = o.outreachDeps ? await o.outreachDeps().catch(() => null) : null;
+    return { accounts: await accountsFor(d) };
+  });
+
   app.get('/api/compose/context', async () => {
     const profile = await getActiveProfile(db);
-    let gmail: { connected: boolean; address: string | null } = { connected: false, address: null };
-    if (o.outreachDeps) {
-      const d = await o.outreachDeps().catch(() => null);
-      if (d?.gmail) gmail = { connected: true, address: d.gmail.address };
-    }
+    const d = o.outreachDeps ? await o.outreachDeps().catch(() => null) : null;
+    // `address` stays the default account; `accounts` lists them all (pick one with `from` on send / preview).
+    const gmail = { connected: !!d?.gmail, address: d?.gmail?.address ?? null, accounts: await accountsFor(d) };
     return {
       mode: o.live ? 'live' : 'dry_run',
       gmail,
@@ -65,6 +76,16 @@ export function registerComposeRoutes(app: FastifyInstance, o: ComposeRouteOptio
       purposes: COMPOSE_PURPOSES,
       projects: composeProjects(profile),
       cooldownDays: o.config.outreach.perContactCooldownDays,
+      // So the Compose tab can offer pacing, and say what the limits are.
+      pacing: {
+        enabled: o.config.outreach.pacing.enabled,
+        timezone: o.config.outreach.pacing.timezone,
+        windowLocal: o.config.outreach.pacing.windowLocal,
+        days: o.config.outreach.pacing.days,
+        maxPerDay: o.config.outreach.pacing.maxPerDay,
+        maxPerHour: o.config.outreach.pacing.maxPerHour,
+        perDomainPerDay: o.config.outreach.pacing.perDomainPerDay,
+      },
     };
   });
 
@@ -97,6 +118,35 @@ export function registerComposeRoutes(app: FastifyInstance, o: ComposeRouteOptio
     return readJobPosting(o.pages(), url);
   });
 
+  /** Read-only: the slots a batch would get, to show before the user approves. */
+  app.post('/api/compose/schedule-preview', async (req) => {
+    const b = z
+      .object({
+        recipients: z.array(z.object({ to: z.string().trim().min(3).max(320) }).passthrough()).min(1).max(25),
+        notBefore: z.string().datetime({ offset: true }).nullable().default(null),
+        /** Sending account (alias or address); omitted = the default. Per-account ceilings, company spacing across all. */
+        from: z.string().trim().min(1).max(320).nullable().default(null),
+      })
+      .strict()
+      .parse(req.body ?? {});
+    const d = o.outreachDeps ? await o.outreachDeps().catch(() => null) : null;
+    const plan = await planComposeSchedule(
+      { db, policy: o.config.outreach, ...(d?.gmail ? { gmail: d.gmail } : {}), ...(d?.gmailAccounts ? { gmailAccounts: d.gmailAccounts } : {}) },
+      b.recipients.map((r) => ({ to: r.to })),
+      b.notBefore ? new Date(b.notBefore) : undefined,
+      b.from,
+    );
+    return {
+      from: plan.from,
+      timezone: o.config.outreach.pacing.timezone,
+      window: o.config.outreach.pacing.windowLocal,
+      summary: plan.summary,
+      unplaced: plan.unplaced,
+      days: plan.days,
+      slots: plan.slots.map((s) => ({ to: s.to, at: s.at?.toISOString() ?? null, ...(s.reason ? { reason: s.reason } : {}) })),
+    };
+  });
+
   app.post('/api/compose/attachments', async (req, reply) => {
     const file = await (req as unknown as { file: () => Promise<{ toBuffer: () => Promise<Buffer>; filename: string; mimetype: string } | undefined> }).file();
     if (!file) return reply.status(400).send({ error: 'no_file' });
@@ -126,6 +176,13 @@ export function registerComposeRoutes(app: FastifyInstance, o: ComposeRouteOptio
         recipients: z.array(z.object({ attachments: z.array(attachmentRefSchema).max(5).default([]) }).passthrough()).min(1).max(25),
         sendAt: z.string().nullable().default(null),
         ignoreWarnings: z.boolean().default(false),
+        pace: z.boolean().optional(),
+        /** Sending account (alias or address); omitted = the default account. */
+        from: z.string().trim().min(1).max(320).nullable().default(null),
+        /** Bounce backfill: park in the standby pool instead of sending (no sendAt / pace). */
+        standby: z.boolean().default(false),
+        standbyForDomain: z.string().nullable().default(null),
+        standbyRank: z.number().int().nullable().default(null),
       })
       .strict()
       .parse(req.body ?? {});
@@ -140,7 +197,18 @@ export function registerComposeRoutes(app: FastifyInstance, o: ComposeRouteOptio
       recipients.push({ ...r, attachments });
     }
     const d = await deps();
-    return composeSend({ ...d, signature }, { form: b.form, recipients, sendAt: b.sendAt, ignoreWarnings: b.ignoreWarnings });
+    return composeSend(
+      { ...d, signature },
+      {
+        form: b.form,
+        recipients,
+        sendAt: b.sendAt,
+        ignoreWarnings: b.ignoreWarnings,
+        from: b.from,
+        ...(b.pace !== undefined ? { pace: b.pace } : {}),
+        ...(b.standby ? { standby: true, standbyForDomain: b.standbyForDomain, standbyRank: b.standbyRank } : {}),
+      },
+    );
   });
 
   async function resolveAttachment(ref: z.infer<typeof attachmentRefSchema>) {
@@ -165,12 +233,14 @@ export function registerComposeRoutes(app: FastifyInstance, o: ComposeRouteOptio
           .string()
           .optional()
           .transform((s) => (s ? s.split(',').filter(Boolean) : undefined))
-          .pipe(z.array(z.enum(['queued', 'sent', 'dry_run', 'scheduled', 'cancelled', 'failed'])).optional()),
+          .pipe(z.array(z.enum(['queued', 'sent', 'dry_run', 'scheduled', 'cancelled', 'failed', 'bounced', 'standby'])).optional()),
         source: z
           .string()
           .optional()
           .transform((s) => (s ? s.split(',').filter(Boolean) : undefined)),
         q: z.string().max(200).optional(),
+        /** Sending account address (exact, case-insensitive). */
+        from: z.string().trim().max(320).optional(),
         limit: z.coerce.number().int().min(1).max(500).default(100),
         offset: z.coerce.number().int().min(0).default(0),
       })
@@ -181,6 +251,7 @@ export function registerComposeRoutes(app: FastifyInstance, o: ComposeRouteOptio
         ...(q.status ? { status: q.status } : {}),
         ...(q.source ? { source: q.source } : {}),
         ...(q.q ? { q: q.q } : {}),
+        ...(q.from ? { from: q.from } : {}),
         limit: q.limit,
         offset: q.offset,
       }),
@@ -210,7 +281,18 @@ export function registerComposeRoutes(app: FastifyInstance, o: ComposeRouteOptio
     return cancelScheduled(await deps(), id);
   });
 
+  /** Send a logged compose mail that never went out (failed / stuck queued / cancelled / dry run) again. Pressing it is the approval. */
+  app.post('/api/sent-emails/:id/resend', async (req) => {
+    const { id } = z.object({ id: uuid }).parse(req.params);
+    // Same sender as the original unless `from` picks another account.
+    const { from } = z.object({ from: z.string().trim().min(1).max(320).nullable().default(null) }).strict().parse(req.body ?? {});
+    return resendSentEmail(await deps(), id, { from });
+  });
+
   app.post('/api/sent-emails/reconcile', async () => reconcileScheduled(await deps()));
+
+  /** Bounce backfill: find bounced compose mails now (the sweeper does this hourly) and, when enabled, fill their slots. */
+  app.post('/api/sent-emails/detect-bounces', async () => detectComposeBounces({ ...(await deps()), signature }));
 }
 
 function safeFilename(name: string): string {

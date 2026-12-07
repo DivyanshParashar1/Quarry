@@ -69,6 +69,11 @@ of each phase for review.
 - Filtering and querying: dashboard Companies tab with filters, CLI, and an MCP tool so an LLM can query the list
   with the same filters.
 
+- Added during the phase (user decisions, 2026-11-16): all ~190k GLEIF companies + LLPs are stored, with a
+  `tech` filter (likely / possible / unknown) doing the narrowing; entities group by leading brand word or a
+  parent that confirms it; VC portfolio and GCC pages are read with the configured LLM (Claude Code); MCA
+  data.gov.in skipped for now (needs an API key). robots.txt is honoured for every source (so no Wikidata).
+
 ### Done when
 - The list holds every tech-employing company that the sources yield, each with provenance and filterable metadata, and can be
   queried from the dashboard, CLI and MCP.

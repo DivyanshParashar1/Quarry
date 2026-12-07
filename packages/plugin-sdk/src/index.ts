@@ -3,6 +3,7 @@ export * from './types.js';
 export * from './errors.js';
 export * from './html.js';
 export * from './capabilities.js';
+export * from './bounce.js';
 export * from './outreach.js';
 export * from './tailor.js';
 export * from './source-helpers.js';

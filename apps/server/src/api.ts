@@ -15,14 +15,17 @@ import {
   matchStats,
   type DB,
 } from '@quarry/db';
-import { ConfigError, parseAppConfig, type AppConfig, type LLMClient, type Logger } from '@quarry/shared';
+import { ConfigError, logger, parseAppConfig, type AppConfig, type LLMClient, type Logger } from '@quarry/shared';
 import { emitStage, OutreachError, type SweepResult, type SequencerDeps, type ApplyDeps, type DeadlineDeps, type LinkedInDeps, type PageFetcher, type AutopilotRunDeps, type OutreachDeps, type OutreachErrorCode, type TailorRunDeps } from '@quarry/core';
 import { registerContactRoutes } from './routes-contacts.js';
 import { registerLibraryRoutes } from './routes-library.js';
 import { registerOutreachRoutes } from './routes-outreach.js';
 import { registerProfileRoutes } from './routes-profile.js';
 import { registerResumeRoutes } from './routes-resume.js';
+import { registerOnboardingRoutes } from './routes-onboarding.js';
+import { registerResumeBuilderRoutes } from './routes-resume-builder.js';
 import { registerDiscoveryRoutes } from './routes-discovery.js';
+import { registerUniverseRoutes } from './routes-universe.js';
 import { registerReferralRoutes } from './routes-referrals.js';
 import { registerApplyRoutes } from './routes-apply.js';
 import { registerPipelineRoutes } from './routes-pipeline.js';
@@ -30,6 +33,7 @@ import { registerHealthRoutes } from './routes-health.js';
 import { registerManualJobRoutes } from './routes-jobs-manual.js';
 import { registerChatRoutes } from './chat-routes.js';
 import { registerComposeRoutes } from './routes-compose.js';
+import { registerOutreachImportRoutes } from './routes-outreach-import.js';
 import type { ChatRunner } from './chat-runner.js';
 import type { TickResult } from '@quarry/orchestrator';
 
@@ -102,6 +106,8 @@ export interface ApiOptions {
   chat?: ChatRunner;
   /** Phase 24: where Compose uploads are kept (default data/compose-attachments). */
   composeAttachmentsDir?: string;
+  /** Where outreach-import uploads are kept (default data/imports). */
+  outreachImportsDir?: string;
   /** MODE=live (the Compose page shows "Dry run" otherwise). */
   live?: boolean;
 }
@@ -243,6 +249,9 @@ export async function buildApi(opts: ApiOptions): Promise<FastifyInstance> {
     ...(opts.resumeDir ? { resumeDir: opts.resumeDir } : {}),
   });
 
+  registerResumeBuilderRoutes(app, { ...(opts.llm ? { llm: opts.llm } : {}), log: opts.log ?? logger });
+  registerOnboardingRoutes(app, { ...(opts.llm ? { llm: opts.llm } : {}), log: opts.log ?? logger });
+
   registerOutreachRoutes(app, {
     db,
     policy: opts.policy ?? parseAppConfig({}).outreach,
@@ -267,6 +276,8 @@ export async function buildApi(opts: ApiOptions): Promise<FastifyInstance> {
     attachmentsDir: opts.composeAttachmentsDir ?? 'data/compose-attachments',
     live: !!opts.live,
   });
+
+  registerOutreachImportRoutes(app, { db, importsDir: opts.outreachImportsDir ?? 'data/imports', ...(opts.outreachDeps ? { outreachDeps: opts.outreachDeps } : {}) });
 
   registerContactRoutes(app, {
     db,
@@ -299,6 +310,7 @@ export async function buildApi(opts: ApiOptions): Promise<FastifyInstance> {
     failureRoot: opts.failureRoot ?? 'data/apply-failures',
   });
 
+  registerUniverseRoutes(app, { db });
   registerDiscoveryRoutes(app, {
     db,
     config: (opts.config ?? parseAppConfig({})).discovery,

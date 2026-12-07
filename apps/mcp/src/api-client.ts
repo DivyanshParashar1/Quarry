@@ -15,6 +15,8 @@ export class ApiError extends Error {
 export interface ApiClient {
   get<T = unknown>(path: string, query?: Record<string, string | number | undefined>): Promise<T>;
   send<T = unknown>(method: 'POST' | 'PATCH' | 'PUT', path: string, body?: unknown): Promise<T>;
+  /** POST a multipart form (file uploads). */
+  sendForm<T = unknown>(path: string, form: FormData): Promise<T>;
 }
 
 export function createApiClient(baseUrl: string, fetchImpl: typeof fetch = fetch): ApiClient {
@@ -24,6 +26,9 @@ export function createApiClient(baseUrl: string, fetchImpl: typeof fetch = fetch
     const body = text ? (JSON.parse(text) as unknown) : null;
     if (!res.ok) throw new ApiError(res.status, body);
     return body as T;
+  };
+  const unreachable = (err: Error): never => {
+    throw new Error(`Quarry server not reachable at ${base}: ${err.message}`);
   };
   return {
     async get(path, query = {}) {
@@ -38,9 +43,11 @@ export function createApiClient(baseUrl: string, fetchImpl: typeof fetch = fetch
         method,
         headers: { 'content-type': 'application/json', accept: 'application/json', 'x-quarry': '1' },
         body: JSON.stringify(body),
-      }).catch((err: Error) => {
-        throw new Error(`Quarry server not reachable at ${base}: ${err.message}`);
-      });
+      }).catch(unreachable);
+      return handle(res);
+    },
+    async sendForm(path, form) {
+      const res = await fetchImpl(`${base}${path}`, { method: 'POST', headers: { accept: 'application/json', 'x-quarry': '1' }, body: form }).catch(unreachable);
       return handle(res);
     },
   };
