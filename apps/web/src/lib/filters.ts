@@ -36,8 +36,13 @@ export function filtersFromSearch(search: string): Filters {
     q: p.get('q') ?? '',
     company: p.get('company') ?? '',
     location: p.get('location') ?? '',
-    remote: (p.get('remote') ?? '').split(',').filter((r): r is RemotePolicy => REMOTE.includes(r as RemotePolicy)),
-    minScore: p.has('min') && Number.isFinite(minScore) ? Math.min(100, Math.max(0, Math.round(minScore))) : null,
+    remote: (p.get('remote') ?? '')
+      .split(',')
+      .filter((r): r is RemotePolicy => REMOTE.includes(r as RemotePolicy)),
+    minScore:
+      p.has('min') && Number.isFinite(minScore)
+        ? Math.min(100, Math.max(0, Math.round(minScore)))
+        : null,
     sort: p.get('sort') === 'posted' ? 'posted' : 'score',
   };
 }
@@ -78,7 +83,10 @@ export function apiParams(f: Filters, limit: number, offset: number): URLSearchP
   return p;
 }
 
-export function scoreTone(score: number | null, method: string | null): 'good' | 'ok' | 'weak' | 'none' {
+export function scoreTone(
+  score: number | null,
+  method: string | null,
+): 'good' | 'ok' | 'weak' | 'none' {
   if ((method !== 'llm' && method !== 'keyword') || score === null) return 'none';
   if (score >= 75) return 'good';
   if (score >= 50) return 'ok';

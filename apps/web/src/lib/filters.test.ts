@@ -1,10 +1,22 @@
 import { describe, expect, it } from 'vitest';
-import { apiParams, DEFAULT_FILTERS, filtersFromSearch, filtersToSearch, scoreTone } from './filters';
+import {
+  apiParams,
+  DEFAULT_FILTERS,
+  filtersFromSearch,
+  filtersToSearch,
+  scoreTone,
+} from './filters';
 
 describe('dashboard filters', () => {
   it('round-trips through the URL and omits defaults', () => {
     expect(filtersToSearch(DEFAULT_FILTERS, null)).toBe('');
-    const f = { ...DEFAULT_FILTERS, view: 'all' as const, q: 'go dev', remote: ['remote' as const, 'hybrid' as const], minScore: 70 };
+    const f = {
+      ...DEFAULT_FILTERS,
+      view: 'all' as const,
+      q: 'go dev',
+      remote: ['remote' as const, 'hybrid' as const],
+      minScore: 70,
+    };
     const s = filtersToSearch(f, 'abc');
     expect(s).toBe('?view=all&q=go+dev&remote=remote%2Chybrid&min=70&job=abc');
     expect(filtersFromSearch(s)).toEqual(f);
@@ -21,11 +33,15 @@ describe('dashboard filters', () => {
   it('maps views to API methods', () => {
     expect(apiParams(DEFAULT_FILTERS, 50, 0).get('method')).toBe('llm,keyword');
     expect(apiParams({ ...DEFAULT_FILTERS, view: 'all' }, 50, 0).has('method')).toBe(false);
-    expect(apiParams({ ...DEFAULT_FILTERS, view: 'excluded' }, 50, 0).get('method')).toBe('filtered,prefilter');
+    expect(apiParams({ ...DEFAULT_FILTERS, view: 'excluded' }, 50, 0).get('method')).toBe(
+      'filtered,prefilter',
+    );
     const unclear = apiParams({ ...DEFAULT_FILTERS, view: 'unclear' }, 50, 0);
     expect(unclear.get('scope')).toBe('unclear');
     expect(unclear.has('method')).toBe(false);
-    expect(apiParams({ ...DEFAULT_FILTERS, q: '  ' }, 50, 50).toString()).toBe('limit=50&offset=50&sort=score&method=llm%2Ckeyword');
+    expect(apiParams({ ...DEFAULT_FILTERS, q: '  ' }, 50, 50).toString()).toBe(
+      'limit=50&offset=50&sort=score&method=llm%2Ckeyword',
+    );
   });
 
   it('score tones', () => {

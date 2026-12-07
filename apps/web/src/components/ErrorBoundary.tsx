@@ -1,7 +1,10 @@
 import { Component, type ReactNode } from 'react';
 
 /** A crashing page shows its error (and a retry) instead of blanking the whole dashboard. */
-export class ErrorBoundary extends Component<{ children: ReactNode; resetKey?: string | undefined }, { error: Error | null }> {
+export class ErrorBoundary extends Component<
+  { children: ReactNode; resetKey?: string | undefined },
+  { error: Error | null }
+> {
   override state: { error: Error | null } = { error: null };
 
   static getDerivedStateFromError(error: Error) {

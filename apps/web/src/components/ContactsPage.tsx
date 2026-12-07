@@ -27,8 +27,14 @@ export function ContactsPage() {
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   const [result, setResult] = useState<ImportResult | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const imports = useQuery({ queryKey: ['contact-imports'], queryFn: () => getJson<{ imports: ContactImportSummary[] }>('/api/contacts/imports') });
-  const drafts = useQuery({ queryKey: ['linkedin-drafts', 'all'], queryFn: () => getJson<{ drafts: LinkedInDraftEntry[] }>('/api/linkedin/drafts') });
+  const imports = useQuery({
+    queryKey: ['contact-imports'],
+    queryFn: () => getJson<{ imports: ContactImportSummary[] }>('/api/contacts/imports'),
+  });
+  const drafts = useQuery({
+    queryKey: ['linkedin-drafts', 'all'],
+    queryFn: () => getJson<{ drafts: LinkedInDraftEntry[] }>('/api/linkedin/drafts'),
+  });
 
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: ['contact-imports'] });
@@ -45,7 +51,8 @@ export function ContactsPage() {
     onError: (e: Error) => setError(e.message),
   });
   const commit = useMutation({
-    mutationFn: (id: string) => send<ImportResult>(`/api/contacts/imports/${id}/commit`, 'POST', {}),
+    mutationFn: (id: string) =>
+      send<ImportResult>(`/api/contacts/imports/${id}/commit`, 'POST', {}),
     onSuccess: (r) => {
       setResult(r);
       setPreview(null);
@@ -82,19 +89,26 @@ export function ContactsPage() {
           <h2 className="text-sm font-semibold">Import contacts</h2>
           <label className="ml-auto inline-flex cursor-pointer items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:opacity-90">
             <Upload className="h-4 w-4" /> {up.isPending ? 'Analysing…' : 'Upload .xlsx / .csv'}
-            <input type="file" accept=".xlsx,.xlsm,.csv,.tsv" className="hidden" onChange={onFile} disabled={up.isPending} />
+            <input
+              type="file"
+              accept=".xlsx,.xlsm,.csv,.tsv"
+              className="hidden"
+              onChange={onFile}
+              disabled={up.isPending}
+            />
           </label>
         </div>
         <p className="text-xs text-muted-foreground">
-          Any sheet of people works (messy headers, merged cells and duplicates are handled). For your LinkedIn connections: LinkedIn →
-          Settings → Data privacy → Get a copy of your data → Connections, then upload <code>Connections.csv</code>; they get a direct
-          message (sent by you) when they work at a company you apply to. Nothing is written until you press Import.
+          Any sheet of people works (messy headers, merged cells and duplicates are handled). For
+          your LinkedIn connections: LinkedIn → Settings → Data privacy → Get a copy of your data →
+          Connections, then upload <code>Connections.csv</code>; they get a direct message (sent by
+          you) when they work at a company you apply to. Nothing is written until you press Import.
         </p>
         {error && <p className="text-sm text-red-600">{error}</p>}
         {result && (
           <p className="text-sm">
-            Imported: {result.contactsCreated} new, {result.contactsUpdated} updated contacts · {result.companiesCreated} new companies ·{' '}
-            {result.skipped.length} rows skipped.
+            Imported: {result.contactsCreated} new, {result.contactsUpdated} updated contacts ·{' '}
+            {result.companiesCreated} new companies · {result.skipped.length} rows skipped.
           </p>
         )}
       </Card>
@@ -109,18 +123,31 @@ export function ContactsPage() {
       )}
 
       <Card className="flex flex-col gap-2 p-4">
-        <h2 className="text-sm font-semibold">LinkedIn to send ({drafts.data?.drafts.length ?? 0})</h2>
+        <h2 className="text-sm font-semibold">
+          LinkedIn to send ({drafts.data?.drafts.length ?? 0})
+        </h2>
         <p className="text-xs text-muted-foreground">
-          Drafted by referral fan-outs. Copy each one into LinkedIn yourself (attach the resume for messages), then press "I sent it" so the
-          30-day cooldown, the job's referral batch and the apply timing stay correct.
+          Drafted by referral fan-outs. Copy each one into LinkedIn yourself (attach the resume for
+          messages), then press "I sent it" so the 30-day cooldown, the job's referral batch and the
+          apply timing stay correct.
         </p>
         {drafts.data?.drafts.map((d) => (
           <LinkedInManualCard
             key={d.id}
-            item={{ id: d.id, status: d.status, draft: d.linkedin, companyName: d.companyName, jobTitle: d.linkedin.jobTitle, createdAt: d.createdAt, resumePdf: d.resumePdf }}
+            item={{
+              id: d.id,
+              status: d.status,
+              draft: d.linkedin,
+              companyName: d.companyName,
+              jobTitle: d.linkedin.jobTitle,
+              createdAt: d.createdAt,
+              resumePdf: d.resumePdf,
+            }}
           />
         ))}
-        {drafts.data && !drafts.data.drafts.length && <p className="text-sm text-muted-foreground">Nothing waiting.</p>}
+        {drafts.data && !drafts.data.drafts.length && (
+          <p className="text-sm text-muted-foreground">Nothing waiting.</p>
+        )}
       </Card>
 
       {(imports.data?.imports.length ?? 0) > 0 && (
@@ -132,8 +159,12 @@ export function ContactsPage() {
                 <Badge variant="outline">{i.status}</Badge>
                 <span className="font-medium">{i.filename.replace(/^.*[\\/]/, '')}</span>
                 <span className="text-muted-foreground">
-                  {i.format === 'linkedin_connections' ? 'LinkedIn export' : 'sheet'} · {i.report.rows.importable}/{i.report.rows.total} importable
-                  {i.result ? ` · ${i.result.contactsCreated} new, ${i.result.contactsUpdated} updated` : ''} · {relativeDate(i.createdAt)}
+                  {i.format === 'linkedin_connections' ? 'LinkedIn export' : 'sheet'} ·{' '}
+                  {i.report.rows.importable}/{i.report.rows.total} importable
+                  {i.result
+                    ? ` · ${i.result.contactsCreated} new, ${i.result.contactsUpdated} updated`
+                    : ''}{' '}
+                  · {relativeDate(i.createdAt)}
                 </span>
                 {i.status === 'preview' && (
                   <Button size="sm" variant="ghost" onClick={() => openPreview.mutate(i.id)}>
@@ -149,9 +180,24 @@ export function ContactsPage() {
   );
 }
 
-const VIA_TONE: Record<string, string> = { header: '', values: 'text-sky-700', llm: 'text-violet-700', none: 'text-red-600' };
+const VIA_TONE: Record<string, string> = {
+  header: '',
+  values: 'text-sky-700',
+  llm: 'text-violet-700',
+  none: 'text-red-600',
+};
 
-function PreviewView({ preview: p, busy, onCommit, onDiscard }: { preview: ImportPreview; busy: boolean; onCommit: () => void; onDiscard: () => void }) {
+function PreviewView({
+  preview: p,
+  busy,
+  onCommit,
+  onDiscard,
+}: {
+  preview: ImportPreview;
+  busy: boolean;
+  onCommit: () => void;
+  onDiscard: () => void;
+}) {
   const r = p.report;
   const stat = (label: string, value: string | number, bad = false) => (
     <div className="rounded-md border border-border px-3 py-2">
@@ -163,10 +209,15 @@ function PreviewView({ preview: p, busy, onCommit, onDiscard }: { preview: Impor
     <Card className="flex flex-col gap-4 p-4">
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="text-sm font-semibold">{p.filename.replace(/^.*[\\/]/, '')}</h2>
-        <Badge variant="outline">{r.format === 'linkedin_connections' ? 'LinkedIn Connections export' : 'contact sheet'}</Badge>
+        <Badge variant="outline">
+          {r.format === 'linkedin_connections' ? 'LinkedIn Connections export' : 'contact sheet'}
+        </Badge>
         <span className="text-xs text-muted-foreground">
-          sheet "{r.sheet}"{r.sheets.length > 1 ? ` (of ${r.sheets.length})` : ''} · header on row {r.headerRow}
-          {r.groupHeaderRows.length ? ` · merged group header on row ${r.groupHeaderRows.join(', ')}` : ''}
+          sheet "{r.sheet}"{r.sheets.length > 1 ? ` (of ${r.sheets.length})` : ''} · header on row{' '}
+          {r.headerRow}
+          {r.groupHeaderRows.length
+            ? ` · merged group header on row ${r.groupHeaderRows.join(', ')}`
+            : ''}
         </span>
         <div className="ml-auto flex gap-2">
           <Button variant="outline" onClick={onDiscard} disabled={busy}>
@@ -182,7 +233,10 @@ function PreviewView({ preview: p, busy, onCommit, onDiscard }: { preview: Impor
         {stat('rows', r.rows.total)}
         {stat('importable', r.rows.importable)}
         {stat('skipped', r.rows.skipped, r.rows.skipped > 0)}
-        {stat('duplicates merged', r.duplicates.byLinkedin + r.duplicates.byEmail + r.duplicates.byNameCompany)}
+        {stat(
+          'duplicates merged',
+          r.duplicates.byLinkedin + r.duplicates.byEmail + r.duplicates.byNameCompany,
+        )}
         {stat('invalid emails', r.invalidEmails.count, r.invalidEmails.count > 0)}
         {stat('unreachable', r.missing.reachable, r.missing.reachable > 0)}
       </div>
@@ -202,10 +256,16 @@ function PreviewView({ preview: p, busy, onCommit, onDiscard }: { preview: Impor
             {r.columns.map((c) => (
               <tr key={c.index} className="border-t border-border">
                 <td className="p-1">{c.header || `#${c.index + 1}`}</td>
-                <td className={cn('p-1 font-medium', c.type === 'ignore' && 'text-muted-foreground')}>{c.type}</td>
+                <td
+                  className={cn('p-1 font-medium', c.type === 'ignore' && 'text-muted-foreground')}
+                >
+                  {c.type}
+                </td>
                 <td className={cn('p-1', VIA_TONE[c.via])}>{c.via === 'llm' ? 'LLM' : c.via}</td>
                 <td className="p-1 text-right">{Math.round(c.fillRate * 100)}%</td>
-                <td className="max-w-[24rem] truncate p-1 text-muted-foreground">{c.sample.slice(0, 3).join(' | ')}</td>
+                <td className="max-w-[24rem] truncate p-1 text-muted-foreground">
+                  {c.sample.slice(0, 3).join(' | ')}
+                </td>
               </tr>
             ))}
           </tbody>
@@ -221,7 +281,10 @@ function PreviewView({ preview: p, busy, onCommit, onDiscard }: { preview: Impor
                 {m.name} <span className="text-muted-foreground">({m.rows})</span> →{' '}
                 {m.companyId ? (
                   <span>
-                    {m.matchedName} <span className="text-muted-foreground">[{m.via === 'email_domain' ? 'email domain' : 'name'}]</span>
+                    {m.matchedName}{' '}
+                    <span className="text-muted-foreground">
+                      [{m.via === 'email_domain' ? 'email domain' : 'name'}]
+                    </span>
                   </span>
                 ) : (
                   <span className="text-amber-700">new company</span>
@@ -234,16 +297,21 @@ function PreviewView({ preview: p, busy, onCommit, onDiscard }: { preview: Impor
           <h3 className="mb-1 font-medium">Cleaning</h3>
           <ul className="flex flex-col gap-0.5 text-muted-foreground">
             <li>
-              Names: {r.nameFormats.splitColumns} from first/last columns, {r.nameFormats.firstLast} "First Last", {r.nameFormats.lastCommaFirst} "Last, First"
-              (reordered), {r.nameFormats.allCaps} ALL CAPS (title-cased), {r.nameFormats.singleWord} single word
+              Names: {r.nameFormats.splitColumns} from first/last columns, {r.nameFormats.firstLast}{' '}
+              "First Last", {r.nameFormats.lastCommaFirst} "Last, First" (reordered),{' '}
+              {r.nameFormats.allCaps} ALL CAPS (title-cased), {r.nameFormats.singleWord} single word
             </li>
             <li>
-              Duplicates merged: {r.duplicates.byLinkedin} by LinkedIn URL, {r.duplicates.byEmail} by email, {r.duplicates.byNameCompany} by name + company
+              Duplicates merged: {r.duplicates.byLinkedin} by LinkedIn URL, {r.duplicates.byEmail}{' '}
+              by email, {r.duplicates.byNameCompany} by name + company
             </li>
             <li>
-              Missing: {r.missing.company} company, {r.missing.email} email, {r.missing.linkedin} LinkedIn
+              Missing: {r.missing.company} company, {r.missing.email} email, {r.missing.linkedin}{' '}
+              LinkedIn
             </li>
-            {r.invalidEmails.examples.length > 0 && <li>Invalid emails (dropped): {r.invalidEmails.examples.join(', ')}</li>}
+            {r.invalidEmails.examples.length > 0 && (
+              <li>Invalid emails (dropped): {r.invalidEmails.examples.join(', ')}</li>
+            )}
             {r.warnings.map((w) => (
               <li key={w} className="text-amber-700">
                 {w}
@@ -255,11 +323,18 @@ function PreviewView({ preview: p, busy, onCommit, onDiscard }: { preview: Impor
 
       {p.problems.length > 0 && (
         <details>
-          <summary className="cursor-pointer text-xs text-muted-foreground">Rows with problems ({p.problems.length})</summary>
+          <summary className="cursor-pointer text-xs text-muted-foreground">
+            Rows with problems ({p.problems.length})
+          </summary>
           <ul className="mt-1 flex flex-col gap-0.5 text-xs">
             {p.problems.map((row) => (
-              <li key={row.line} className={row.action === 'skip' ? 'text-red-600' : 'text-amber-700'}>
-                row {row.line}{row.name ? ` (${row.name})` : ''}: {row.problems.join('; ')} {row.action === 'skip' ? '— skipped' : '— imported'}
+              <li
+                key={row.line}
+                className={row.action === 'skip' ? 'text-red-600' : 'text-amber-700'}
+              >
+                row {row.line}
+                {row.name ? ` (${row.name})` : ''}: {row.problems.join('; ')}{' '}
+                {row.action === 'skip' ? '— skipped' : '— imported'}
               </li>
             ))}
           </ul>
@@ -267,7 +342,9 @@ function PreviewView({ preview: p, busy, onCommit, onDiscard }: { preview: Impor
       )}
 
       <details>
-        <summary className="cursor-pointer text-xs text-muted-foreground">First {p.sample.length} rows as they will be imported</summary>
+        <summary className="cursor-pointer text-xs text-muted-foreground">
+          First {p.sample.length} rows as they will be imported
+        </summary>
         <table className="mt-1 w-full text-xs">
           <tbody>
             {p.sample.map((row) => (

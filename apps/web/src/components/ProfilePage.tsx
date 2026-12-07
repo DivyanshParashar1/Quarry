@@ -28,15 +28,18 @@ const KIND_ORDER: FactKind[] = ['experience', 'project', 'education', 'achieveme
 export function ProfilePage() {
   const [tab, setTab] = useState<Tab>('facts');
   const qc = useQueryClient();
-  const q = useQuery({ queryKey: ['profile-full'], queryFn: () => getJson<FullProfile>('/api/profile/full') });
+  const q = useQuery({
+    queryKey: ['profile-full'],
+    queryFn: () => getJson<FullProfile>('/api/profile/full'),
+  });
   const refresh = () => void qc.invalidateQueries({ queryKey: ['profile-full'] });
 
   if (q.isPending) return <div className="p-6 text-sm text-muted-foreground">Loading profile…</div>;
   if (q.error || !q.data)
     return (
       <div className="p-6 text-sm text-red-600">
-        Could not load profile: {(q.error as Error | undefined)?.message ?? 'unknown error'}.{' '}
-        Make sure the server was started from the repo root and <code>profile/</code> exists.
+        Could not load profile: {(q.error as Error | undefined)?.message ?? 'unknown error'}. Make
+        sure the server was started from the repo root and <code>profile/</code> exists.
       </div>
     );
 
@@ -61,7 +64,9 @@ export function ProfilePage() {
         </nav>
       </header>
       {tab === 'facts' && <FactsSection facts={q.data.facts} onChanged={refresh} />}
-      {tab === 'preferences' && <PreferencesSection preferences={q.data.preferences} onChanged={refresh} />}
+      {tab === 'preferences' && (
+        <PreferencesSection preferences={q.data.preferences} onChanged={refresh} />
+      )}
       {tab === 'import' && <ImportSection onImported={refresh} />}
       {tab === 'answers' && <AnswerBank />}
     </div>
@@ -80,8 +85,9 @@ function FactsSection({ facts, onChanged }: { facts: ProfileFact[]; onChanged: (
   return (
     <div className="flex flex-col gap-6">
       <p className="text-sm text-muted-foreground">
-        Everything you list here is the ground truth. The tailor only selects, reorders, and rephrases these facts
-        for each job — it never invents experience. Add numbers to the Metrics field so the validator can preserve them.
+        Everything you list here is the ground truth. The tailor only selects, reorders, and
+        rephrases these facts for each job — it never invents experience. Add numbers to the Metrics
+        field so the validator can preserve them.
       </p>
       <NewFactCard onCreated={onChanged} />
       {KIND_ORDER.map((kind) => {
@@ -89,7 +95,9 @@ function FactsSection({ facts, onChanged }: { facts: ProfileFact[]; onChanged: (
         if (!list.length) return null;
         return (
           <section key={kind}>
-            <h2 className="mb-2 text-sm font-semibold capitalize">{kind} ({list.length})</h2>
+            <h2 className="mb-2 text-sm font-semibold capitalize">
+              {kind} ({list.length})
+            </h2>
             <ul className="flex flex-col gap-2">
               {list.map((f) => (
                 <FactCard key={f.id} fact={f} onChanged={onChanged} />
@@ -126,7 +134,10 @@ function FactCard({ fact, onChanged }: { fact: ProfileFact; onChanged: () => voi
       }
       return send(`/api/profile/facts/${encodeURIComponent(fact.id)}`, 'PATCH', {
         content: content.trim(),
-        tags: tags.split(',').map((t) => t.trim()).filter(Boolean),
+        tags: tags
+          .split(',')
+          .map((t) => t.trim())
+          .filter(Boolean),
         metrics: parsedMetrics,
         details: details.trim(),
       });
@@ -155,27 +166,44 @@ function FactCard({ fact, onChanged }: { fact: ProfileFact; onChanged: () => voi
           size="sm"
           variant="ghost"
           onClick={() => {
-            if (window.confirm(`Delete fact "${fact.id}"? Any resume variants still cite it.`)) del.mutate();
+            if (window.confirm(`Delete fact "${fact.id}"? Any resume variants still cite it.`))
+              del.mutate();
           }}
           disabled={del.isPending}
         >
           <Trash2 className="h-3.5 w-3.5" />
         </Button>
       </div>
-      <FixableField value={content} onChange={setContent} kind={`resume ${fact.kind}`} multiline rows={3} />
+      <FixableField
+        value={content}
+        onChange={setContent}
+        kind={`resume ${fact.kind}`}
+        multiline
+        rows={3}
+      />
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
         <label className="flex flex-col gap-1 text-xs">
           <span className="text-muted-foreground">Tags (comma-separated)</span>
-          <Input value={tags} onChange={(e) => setTags(e.currentTarget.value)} placeholder="go, postgres, payments" />
+          <Input
+            value={tags}
+            onChange={(e) => setTags(e.currentTarget.value)}
+            placeholder="go, postgres, payments"
+          />
         </label>
         <label className="flex flex-col gap-1 text-xs">
           <span className="text-muted-foreground">Metrics (JSON)</span>
-          <Input value={metrics} onChange={(e) => setMetrics(e.currentTarget.value)} placeholder='{"users": 10000}' />
+          <Input
+            value={metrics}
+            onChange={(e) => setMetrics(e.currentTarget.value)}
+            placeholder='{"users": 10000}'
+          />
         </label>
       </div>
       {fact.kind === 'project' && (
         <label className="flex flex-col gap-1 text-xs">
-          <span className="text-muted-foreground">Details (full summary; Compose uses it as email context, not used on resumes)</span>
+          <span className="text-muted-foreground">
+            Details (full summary; Compose uses it as email context, not used on resumes)
+          </span>
           <Textarea value={details} onChange={(e) => setDetails(e.currentTarget.value)} rows={4} />
         </label>
       )}
@@ -196,7 +224,14 @@ function NewFactCard({ onCreated }: { onCreated: () => void }) {
   const [content, setContent] = useState('');
   const [err, setErr] = useState<string | null>(null);
   const create = useMutation({
-    mutationFn: () => send('/api/profile/facts', 'POST', { id: id.trim(), kind, content: content.trim(), metrics: {}, tags: [] }),
+    mutationFn: () =>
+      send('/api/profile/facts', 'POST', {
+        id: id.trim(),
+        kind,
+        content: content.trim(),
+        metrics: {},
+        tags: [],
+      }),
     onSuccess: () => {
       setId('');
       setContent('');
@@ -217,7 +252,11 @@ function NewFactCard({ onCreated }: { onCreated: () => void }) {
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-[2fr_1fr]">
         <label className="flex flex-col gap-1 text-xs">
           <span className="text-muted-foreground">Id (stable, kebab-case; never reuse)</span>
-          <Input value={id} onChange={(e) => setId(e.currentTarget.value)} placeholder="proj-ledger-service" />
+          <Input
+            value={id}
+            onChange={(e) => setId(e.currentTarget.value)}
+            placeholder="proj-ledger-service"
+          />
         </label>
         <label className="flex flex-col gap-1 text-xs">
           <span className="text-muted-foreground">Kind</span>
@@ -227,16 +266,31 @@ function NewFactCard({ onCreated }: { onCreated: () => void }) {
             className="h-9 rounded-md border border-input bg-card px-2 text-sm"
           >
             {FACT_KINDS.map((k) => (
-              <option key={k} value={k}>{k}</option>
+              <option key={k} value={k}>
+                {k}
+              </option>
             ))}
           </select>
         </label>
       </div>
-      <FixableField value={content} onChange={setContent} kind={`resume ${kind}`} multiline rows={3} placeholder="Backend engineer at Acme. Built the payments ledger in Go on Postgres, handling 2M transactions/day." />
+      <FixableField
+        value={content}
+        onChange={setContent}
+        kind={`resume ${kind}`}
+        multiline
+        rows={3}
+        placeholder="Backend engineer at Acme. Built the payments ledger in Go on Postgres, handling 2M transactions/day."
+      />
       {err && <p className="text-xs text-red-600">{err}</p>}
       <div className="flex items-center justify-end gap-2">
-        <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
-        <Button size="sm" onClick={() => create.mutate()} disabled={!id.trim() || !content.trim() || create.isPending}>
+        <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>
+          Cancel
+        </Button>
+        <Button
+          size="sm"
+          onClick={() => create.mutate()}
+          disabled={!id.trim() || !content.trim() || create.isPending}
+        >
           {create.isPending ? 'Adding…' : 'Add'}
         </Button>
       </div>
@@ -248,7 +302,13 @@ function NewFactCard({ onCreated }: { onCreated: () => void }) {
 // Preferences
 // ---------------------------------------------------------------------------
 
-function PreferencesSection({ preferences, onChanged }: { preferences: Preferences; onChanged: () => void }) {
+function PreferencesSection({
+  preferences,
+  onChanged,
+}: {
+  preferences: Preferences;
+  onChanged: () => void;
+}) {
   const [p, setP] = useState<Preferences>(preferences);
   const [err, setErr] = useState<string | null>(null);
   useEffect(() => setP(preferences), [preferences]);
@@ -263,7 +323,13 @@ function PreferencesSection({ preferences, onChanged }: { preferences: Preferenc
   });
 
   const setList = (key: keyof Preferences) => (e: ChangeEvent<HTMLInputElement>) =>
-    setP({ ...p, [key]: e.currentTarget.value.split(',').map((s) => s.trim()).filter(Boolean) });
+    setP({
+      ...p,
+      [key]: e.currentTarget.value
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean),
+    });
 
   return (
     <Card className="flex flex-col gap-3 p-4">
@@ -271,18 +337,48 @@ function PreferencesSection({ preferences, onChanged }: { preferences: Preferenc
       <p className="text-xs text-muted-foreground">
         What the matcher filters on and ranks against. Comma-separated lists.
       </p>
-      <ListField label="Target roles" value={p.roles} onChange={setList('roles')} placeholder="Backend Engineer, Platform Engineer" />
-      <ListField label="Levels" value={p.seniority} onChange={setList('seniority')} placeholder="junior, mid, senior" />
-      <ListField label="Preferred locations" value={p.locations} onChange={setList('locations')} placeholder="Bengaluru, Remote" />
-      <ListField label="Work arrangement" value={p.remote_policy} onChange={setList('remote_policy')} placeholder="remote, hybrid, onsite" />
-      <ListField label="Tech stack" value={p.stack} onChange={setList('stack')} placeholder="go, postgres, kafka" />
+      <ListField
+        label="Target roles"
+        value={p.roles}
+        onChange={setList('roles')}
+        placeholder="Backend Engineer, Platform Engineer"
+      />
+      <ListField
+        label="Levels"
+        value={p.seniority}
+        onChange={setList('seniority')}
+        placeholder="junior, mid, senior"
+      />
+      <ListField
+        label="Preferred locations"
+        value={p.locations}
+        onChange={setList('locations')}
+        placeholder="Bengaluru, Remote"
+      />
+      <ListField
+        label="Work arrangement"
+        value={p.remote_policy}
+        onChange={setList('remote_policy')}
+        placeholder="remote, hybrid, onsite"
+      />
+      <ListField
+        label="Tech stack"
+        value={p.stack}
+        onChange={setList('stack')}
+        placeholder="go, postgres, kafka"
+      />
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
         <label className="flex flex-col gap-1 text-xs">
           <span className="text-muted-foreground">Years of experience</span>
           <Input
             type="number"
             value={p.experience_years ?? ''}
-            onChange={(e) => setP({ ...p, experience_years: e.currentTarget.value ? Number(e.currentTarget.value) : null })}
+            onChange={(e) =>
+              setP({
+                ...p,
+                experience_years: e.currentTarget.value ? Number(e.currentTarget.value) : null,
+              })
+            }
           />
         </label>
         <label className="flex flex-col gap-1 text-xs">
@@ -290,7 +386,12 @@ function PreferencesSection({ preferences, onChanged }: { preferences: Preferenc
           <Input
             type="number"
             value={p.graduation_year ?? ''}
-            onChange={(e) => setP({ ...p, graduation_year: e.currentTarget.value ? Number(e.currentTarget.value) : null })}
+            onChange={(e) =>
+              setP({
+                ...p,
+                graduation_year: e.currentTarget.value ? Number(e.currentTarget.value) : null,
+              })
+            }
           />
         </label>
       </div>
@@ -298,18 +399,46 @@ function PreferencesSection({ preferences, onChanged }: { preferences: Preferenc
       <ListField
         label="Excluded companies"
         value={p.exclusions.companies}
-        onChange={(e) => setP({ ...p, exclusions: { ...p.exclusions, companies: e.currentTarget.value.split(',').map((s) => s.trim()).filter(Boolean) } })}
+        onChange={(e) =>
+          setP({
+            ...p,
+            exclusions: {
+              ...p.exclusions,
+              companies: e.currentTarget.value
+                .split(',')
+                .map((s) => s.trim())
+                .filter(Boolean),
+            },
+          })
+        }
         placeholder="EvilCorp"
       />
       <ListField
         label="Excluded title keywords"
         value={p.exclusions.title_keywords}
-        onChange={(e) => setP({ ...p, exclusions: { ...p.exclusions, title_keywords: e.currentTarget.value.split(',').map((s) => s.trim()).filter(Boolean) } })}
+        onChange={(e) =>
+          setP({
+            ...p,
+            exclusions: {
+              ...p.exclusions,
+              title_keywords: e.currentTarget.value
+                .split(',')
+                .map((s) => s.trim())
+                .filter(Boolean),
+            },
+          })
+        }
         placeholder="intern, contract"
       />
       <label className="flex flex-col gap-1 text-xs">
-        <span className="text-muted-foreground">Notes (anything else the matcher should weigh)</span>
-        <Textarea value={p.notes ?? ''} onChange={(e) => setP({ ...p, notes: e.currentTarget.value || null })} rows={3} />
+        <span className="text-muted-foreground">
+          Notes (anything else the matcher should weigh)
+        </span>
+        <Textarea
+          value={p.notes ?? ''}
+          onChange={(e) => setP({ ...p, notes: e.currentTarget.value || null })}
+          rows={3}
+        />
       </label>
       {err && <p className="text-xs text-red-600">{err}</p>}
       <div className="flex items-center justify-end gap-2">
@@ -321,7 +450,17 @@ function PreferencesSection({ preferences, onChanged }: { preferences: Preferenc
   );
 }
 
-function ListField({ label, value, onChange, placeholder }: { label: string; value: string[]; onChange: (e: ChangeEvent<HTMLInputElement>) => void; placeholder?: string }) {
+function ListField({
+  label,
+  value,
+  onChange,
+  placeholder,
+}: {
+  label: string;
+  value: string[];
+  onChange: (e: ChangeEvent<HTMLInputElement>) => void;
+  placeholder?: string;
+}) {
   return (
     <label className="flex flex-col gap-1 text-xs">
       <span className="text-muted-foreground">{label}</span>
@@ -330,7 +469,13 @@ function ListField({ label, value, onChange, placeholder }: { label: string; val
   );
 }
 
-function SalaryField({ value, onChange }: { value: Preferences['salary_floor']; onChange: (v: Preferences['salary_floor']) => void }) {
+function SalaryField({
+  value,
+  onChange,
+}: {
+  value: Preferences['salary_floor'];
+  onChange: (v: Preferences['salary_floor']) => void;
+}) {
   const v = value ?? { amount: 0, currency: 'INR', period: 'year' as const };
   return (
     <div className="grid grid-cols-1 gap-2 sm:grid-cols-[2fr_1fr_1fr_auto]">
@@ -339,19 +484,27 @@ function SalaryField({ value, onChange }: { value: Preferences['salary_floor']; 
         <Input
           type="number"
           value={value?.amount ?? ''}
-          onChange={(e) => onChange(e.currentTarget.value ? { ...v, amount: Number(e.currentTarget.value) } : null)}
+          onChange={(e) =>
+            onChange(e.currentTarget.value ? { ...v, amount: Number(e.currentTarget.value) } : null)
+          }
           placeholder="2500000"
         />
       </label>
       <label className="flex flex-col gap-1 text-xs">
         <span className="text-muted-foreground">Currency</span>
-        <Input value={v.currency} onChange={(e) => value && onChange({ ...v, currency: e.currentTarget.value })} disabled={!value} />
+        <Input
+          value={v.currency}
+          onChange={(e) => value && onChange({ ...v, currency: e.currentTarget.value })}
+          disabled={!value}
+        />
       </label>
       <label className="flex flex-col gap-1 text-xs">
         <span className="text-muted-foreground">Period</span>
         <select
           value={v.period}
-          onChange={(e) => value && onChange({ ...v, period: e.currentTarget.value as 'year' | 'month' })}
+          onChange={(e) =>
+            value && onChange({ ...v, period: e.currentTarget.value as 'year' | 'month' })
+          }
           className="h-9 rounded-md border border-input bg-card px-2 text-sm"
           disabled={!value}
         >
@@ -382,7 +535,9 @@ function ImportSection({ onImported }: { onImported: () => void }) {
     onSuccess: (r) => {
       setDrafts(r.drafts);
       setErr(null);
-      setStatus(`Extracted ${r.drafts.length} fact drafts. Review and keep the ones that are right.`);
+      setStatus(
+        `Extracted ${r.drafts.length} fact drafts. Review and keep the ones that are right.`,
+      );
     },
     onError: (e: Error) => setErr(e.message),
   });
@@ -413,14 +568,17 @@ function ImportSection({ onImported }: { onImported: () => void }) {
     <Card className="flex flex-col gap-3 p-4">
       <h2 className="text-sm font-semibold">Import from your resume</h2>
       <p className="text-xs text-muted-foreground">
-        Upload a resume PDF; the LLM extracts a fact-bank draft (one row per project / role / degree / skill group).
-        You review the drafts, drop or edit any that look wrong, then save them to <code>profile/facts.yaml</code>.
+        Upload a resume PDF; the LLM extracts a fact-bank draft (one row per project / role / degree
+        / skill group). You review the drafts, drop or edit any that look wrong, then save them to{' '}
+        <code>profile/facts.yaml</code>.
       </p>
       <label className="flex items-center gap-2 self-start">
         <input type="file" accept="application/pdf,.pdf" onChange={onFile} className="text-xs" />
         <Upload className="h-3.5 w-3.5 text-muted-foreground" />
       </label>
-      {extract.isPending && <p className="text-sm text-muted-foreground">Parsing PDF and extracting facts…</p>}
+      {extract.isPending && (
+        <p className="text-sm text-muted-foreground">Parsing PDF and extracting facts…</p>
+      )}
       {status && <p className="text-sm text-muted-foreground">{status}</p>}
       {err && <p className="text-sm text-red-600">{err}</p>}
       {drafts.length > 0 && (
@@ -442,7 +600,9 @@ function ImportSection({ onImported }: { onImported: () => void }) {
                 </div>
                 <FixableField
                   value={d.content}
-                  onChange={(next) => setDrafts(drafts.map((x, j) => (j === i ? { ...x, content: next } : x)))}
+                  onChange={(next) =>
+                    setDrafts(drafts.map((x, j) => (j === i ? { ...x, content: next } : x)))
+                  }
                   kind={`resume ${d.kind}`}
                   multiline
                   rows={2}
@@ -460,7 +620,9 @@ function ImportSection({ onImported }: { onImported: () => void }) {
             ))}
           </ul>
           <div className="flex items-center justify-end gap-2">
-            <Button size="sm" variant="ghost" onClick={() => setDrafts([])}>Discard all</Button>
+            <Button size="sm" variant="ghost" onClick={() => setDrafts([])}>
+              Discard all
+            </Button>
             <Button size="sm" onClick={() => commit.mutate()} disabled={commit.isPending}>
               <RefreshCw className={cn('h-3.5 w-3.5', commit.isPending && 'animate-spin')} />
               {commit.isPending ? 'Saving…' : `Save ${drafts.length} to profile`}

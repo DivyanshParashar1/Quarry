@@ -24,7 +24,17 @@ interface Props {
  * current value via /api/profile/fix. Non-destructive: the user sees the
  * rewrite replace the field but can still edit or undo (browser-level).
  */
-export function FixableField({ value, onChange, kind, instruction, multiline, placeholder, className, disabled, rows }: Props) {
+export function FixableField({
+  value,
+  onChange,
+  kind,
+  instruction,
+  multiline,
+  placeholder,
+  className,
+  disabled,
+  rows,
+}: Props) {
   const fix = useMutation({
     mutationFn: () =>
       send<{ rewrite: string; provider: string; model: string }>('/api/profile/fix', 'POST', {
@@ -35,7 +45,8 @@ export function FixableField({ value, onChange, kind, instruction, multiline, pl
     onSuccess: (r) => onChange(r.rewrite),
   });
   const Field = multiline ? Textarea : Input;
-  const handle = (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => onChange(e.currentTarget.value);
+  const handle = (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
+    onChange(e.currentTarget.value);
   return (
     <div className={cn('flex items-start gap-2', className)}>
       <Field
