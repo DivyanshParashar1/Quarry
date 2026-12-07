@@ -1,6 +1,6 @@
 # Outreach import
 
-Bring your own outreach list (any spreadsheet, any column names or order), map its columns by hand, see every row's status, and import it. No LLM is involved and nothing is sent. Drafting and sending are separate steps (see `docs/compose.md`).
+Bring your own outreach list (any spreadsheet, any column names or order), map its columns by hand, see every row's status, and import it. No LLM is involved in the import and nothing is sent. Drafting is the next step (`outreach-drafting.md`); sending goes through the paced scheduler (`compose.md`).
 
 ## Flow
 
@@ -23,7 +23,7 @@ Bring your own outreach list (any spreadsheet, any column names or order), map i
 
 `POST /api/outreach-sessions` with `{ importId, companyIds, sendingAccount }` (alias like `user2` or an address). The account must be a connected Gmail account (else 400) and is stored as its address: **one account per session**. Every contact of the chosen companies that this import touched is checked against the sent-mail history: someone first emailed from another account is returned as `409 { error: 'account_conflict', conflicts: [{ contactId, contactName, email, companyId, companyName, firstEmailedFrom, firstEmailedAt }] }` and **no session is created**; pick `firstEmailedFrom` or drop those companies. Success is `201` with `{ id, importId, sendingAccount, companyIds, status: 'draft', createdAt }`. `GET /api/outreach-sessions/:id` reads one.
 
-Status is `draft → drafting → review → done`. Background drafting is a later task; its hook is `startDrafting(db, sessionId)` in `packages/core/src/outreach-import/session.ts`, which only moves `draft → drafting` (409 otherwise).
+Status is `draft → drafting → ready` (`review` and `done` are unused). `POST /api/outreach-sessions/:id/draft` starts drafting: `startDrafting(db, sessionId)` in `packages/core/src/outreach-import/session.ts` moves `draft → drafting` (409 otherwise) and gives every company a progress row, and a background job writes the emails. See `outreach-drafting.md`. `GET /api/outreach-sessions/:id` also lists each company's progress.
 
 ## CLI
 

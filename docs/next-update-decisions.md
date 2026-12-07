@@ -104,8 +104,9 @@ Most important first within each section.
   opens the browser.
 
 ## Not done in this pass
-- Drafting for an outreach session (simple + researched emails, review gate, approval → paced scheduler): the
-  import, mapping, session and account rules are built and `startDrafting` is the hook; the drafting itself is next.
+- Drafting for an outreach session is now built (`docs/outreach-drafting.md`): research, one resume per company,
+  simple + researched drafts through the review gate, approval → one paced Gmail-draft send. Not yet run for real:
+  web search, website fetches, the LaTeX resume build and the Apps Script send were only exercised with fakes.
 - "LLM-decided template": still to define with you (pick from a set of templates vs design one).
 - LSEG and Ensemble v2 resume builds (rate limit), so the v2-vs-resume-pile comparison isn't redone.
 - Items 3 (everything working again) and 4 (fewer features), as you said.

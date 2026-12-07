@@ -10,6 +10,9 @@ What it can do
 - Onboarding: say "start onboarding" and it asks for your resumes, GitHub links and a few lines about you, runs
   `onboarding_start`, shows what it found, and writes your `resume/` with `onboarding_apply` once you pick the
   entries — see `onboarding.md`.
+- Outreach session drafts: `outreach_drafts_list` (a session's drafts with their gate verdict) and
+  `outreach_draft_update` (new subject/body, or an instruction the server applies by LLM rewrite and re-checks) —
+  see `outreach-drafting.md`. Approving stays yours.
 - The web (WebSearch / WebFetch) — e.g. "here's a link, tailor my resume and draft referrals": it fetches the JD,
   adds the job, tailors, fans out referral drafts.
 - Read and change the code, and run shell commands / its own scripts (any command, compound commands included;

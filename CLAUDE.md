@@ -50,6 +50,7 @@ Short, operational rules. Full context lives in `PLAN.md`.
 - `pnpm --filter @quarry/llm smoke -- --provider claude-code|openrouter` — real-provider smoke test (costs money; manual only)
 - Gmail accounts: `quarry gmail auth [userN|email] | list | default <account> | remove <account> [--force]` — several accounts (`GMAIL_REFRESH_TOKEN_N`, default `GMAIL_DEFAULT_ACCOUNT`); compose picks one with `from`, follow-ups go from the thread's account, tracking/alerts/OTP read all; Apps Script installed in each account
 - Outreach: `pnpm quarry gmail auth`, `quarry contacts add|enrich`, `quarry outreach draft`, `quarry review list|approve`, `quarry outreach send [--live]`, `quarry outreach track` — see `docs/outreach.md`
+- Outreach import (next-update): `quarry outreach import <file> --map …`, `quarry outreach-session draft|show <id>`; sessions draft research + one resume + two mails per contact in the background, approval schedules one paced mail — see `docs/outreach-import.md`, `docs/outreach-drafting.md`
 - Referrals: `quarry referrals fanout|show|approve <jobId>`, `quarry linkedin login|status|resume|employees` (Phase 8, dormant)
 - Contacts (Phase 17): `quarry contacts import <file.xlsx|.csv> [--yes]` (LinkedIn Connections.csv too), `quarry linkedin drafts [--job] | sent <id> | replied <id>`; dashboard Contacts tab
 - Resumes (Phase 16): `quarry resumes generate [--retire] | list | bench [--pick]`, `quarry tailor <jobId> [--force]` (selector: best library combo + skills-only rewrite); dashboard Resumes tab
