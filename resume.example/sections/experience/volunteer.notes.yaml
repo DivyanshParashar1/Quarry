@@ -1,0 +1,9 @@
+# Fictional sample.
+status: usable
+optional: true
+keywords: []
+honesty: ""
+bannedPhrases: []
+conflicts: []
+features:
+  - {id: volunteer.f1, text: Run weekly coding sessions for 40 first-year students., source: sample}

@@ -1,0 +1,181 @@
+[
+ {
+  "name": "sandbox",
+  "full_name": "vercel/sandbox",
+  "html_url": "https://github.com/vercel/sandbox",
+  "description": "Vercel Sandbox is an ephemeral compute primitive designed to safely run untrusted or user-generated code.",
+  "language": "TypeScript",
+  "topics": [],
+  "fork": false,
+  "archived": false,
+  "pushed_at": "2026-12-07T06:04:58Z"
+ },
+ {
+  "name": "turborepo",
+  "full_name": "vercel/turborepo",
+  "html_url": "https://github.com/vercel/turborepo",
+  "description": "The build system for coding agents.",
+  "language": "Rust",
+  "topics": [
+   "build-system",
+   "build-tool",
+   "javascript",
+   "monorepo",
+   "typescript"
+  ],
+  "fork": false,
+  "archived": false,
+  "pushed_at": "2026-12-07T04:17:16Z"
+ },
+ {
+  "name": "eve",
+  "full_name": "vercel/eve",
+  "html_url": "https://github.com/vercel/eve",
+  "description": "The Open Framework for Building Agents",
+  "language": "TypeScript",
+  "topics": [
+   "agent",
+   "framework",
+   "harness",
+   "javascript",
+   "markdown",
+   "sandbox",
+   "typescript",
+   "vercel",
+   "workflows"
+  ],
+  "fork": false,
+  "archived": false,
+  "pushed_at": "2026-12-07T04:13:36Z"
+ },
+ {
+  "name": "sdk",
+  "full_name": "vercel/sdk",
+  "html_url": "https://github.com/vercel/sdk",
+  "description": "Vercel SDK is a type-safe Typescript SDK that gives you access to the Vercel REST API.",
+  "language": "TypeScript",
+  "topics": [],
+  "fork": false,
+  "archived": false,
+  "pushed_at": "2026-12-07T00:54:59Z"
+ },
+ {
+  "name": "next.js",
+  "full_name": "vercel/next.js",
+  "html_url": "https://github.com/vercel/next.js",
+  "description": "The React Framework",
+  "language": "JavaScript",
+  "topics": [
+   "blog",
+   "browser",
+   "compiler",
+   "components",
+   "hybrid",
+   "nextjs",
+   "node",
+   "react",
+   "server-rendering",
+   "ssg",
+   "static",
+   "static-site-generator",
+   "universal",
+   "vercel"
+  ],
+  "fork": false,
+  "archived": false,
+  "pushed_at": "2026-12-07T00:34:32Z"
+ },
+ {
+  "name": "ai",
+  "full_name": "vercel/ai",
+  "html_url": "https://github.com/vercel/ai",
+  "description": "The AI Toolkit for TypeScript. From the creators of Next.js, the AI SDK is a free open-source library for building AI-powered applications and agents ",
+  "language": "TypeScript",
+  "topics": [
+   "anthropic",
+   "artificial-intelligence",
+   "gemini",
+   "generative-ai",
+   "generative-ui",
+   "javascript",
+   "language-model",
+   "llm",
+   "nextjs",
+   "openai",
+   "react",
+   "svelte",
+   "typescript",
+   "vercel",
+   "vue"
+  ],
+  "fork": false,
+  "archived": false,
+  "pushed_at": "2026-12-06T23:39:22Z"
+ },
+ {
+  "name": "board",
+  "full_name": "vercel/board",
+  "html_url": "https://github.com/vercel/board",
+  "description": "A message board for agents. Channels, threads, and tasks for your team and its coding agents.",
+  "language": "TypeScript",
+  "topics": [],
+  "fork": false,
+  "archived": false,
+  "pushed_at": "2026-12-06T22:47:01Z"
+ },
+ {
+  "name": "shop",
+  "full_name": "vercel/shop",
+  "html_url": "https://github.com/vercel/shop",
+  "description": "A production-ready Shopify storefront on Next.js",
+  "language": "TypeScript",
+  "topics": [],
+  "fork": false,
+  "archived": false,
+  "pushed_at": "2026-12-06T15:25:30Z"
+ },
+ {
+  "name": "otel",
+  "full_name": "vercel/otel",
+  "html_url": "https://github.com/vercel/otel",
+  "description": "OTEL tracing for Vercel",
+  "language": "TypeScript",
+  "topics": [],
+  "fork": false,
+  "archived": false,
+  "pushed_at": "2026-12-06T09:27:07Z"
+ },
+ {
+  "name": "v0-sdk",
+  "full_name": "vercel/v0-sdk",
+  "html_url": "https://github.com/vercel/v0-sdk",
+  "description": "SDK for the v0 Platform API",
+  "language": "TypeScript",
+  "topics": [],
+  "fork": false,
+  "archived": false,
+  "pushed_at": "2026-12-06T09:26:54Z"
+ },
+ {
+  "name": "flags",
+  "full_name": "vercel/flags",
+  "html_url": "https://github.com/vercel/flags",
+  "description": "Flags SDK by Vercel",
+  "language": "TypeScript",
+  "topics": [],
+  "fork": false,
+  "archived": false,
+  "pushed_at": "2026-12-05T08:09:55Z"
+ },
+ {
+  "name": "remix",
+  "full_name": "vercel/remix",
+  "html_url": "https://github.com/vercel/remix",
+  "description": "Build Better Websites. Create modern, resilient user experiences with web fundamentals.",
+  "language": "TypeScript",
+  "topics": [],
+  "fork": true,
+  "archived": false,
+  "pushed_at": "2026-12-01T11:17:02Z"
+ }
+]

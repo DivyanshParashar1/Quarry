@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parseAppConfig } from '@quarry/shared';
@@ -27,7 +27,6 @@ describe('createRegistry', () => {
     try {
       const manifest = (createRegistry().get('tailor-resume-latex').config as { manifestPath: string }).manifestPath;
       expect(manifest).toBe(join(repo, 'profile', 'resume', 'manifest.yaml'));
-      expect(existsSync(manifest)).toBe(true);
 
       const custom = createRegistry(parseAppConfig({ plugins: { 'tailor-resume-latex': { manifestPath: 'profile/resume/other.yaml' } } }));
       expect((custom.get('tailor-resume-latex').config as { manifestPath: string }).manifestPath).toBe(join(repo, 'profile', 'resume', 'other.yaml'));

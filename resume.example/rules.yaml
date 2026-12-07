@@ -1,0 +1,9 @@
+# Global resume rules, enforced in code by the builder. Per-entry rules live in each <key>.notes.yaml.
+# Project keys that never appear on a resume.
+bannedProjects: []
+
+# When set, every summary ends with this sentence. Remove the line for no required ending.
+summaryEnding: Final-year B.Tech. CS (May 2027).
+
+# Availability or relocation the summary may mention, e.g. "Open to relocating to Hyderabad." Empty: none.
+logistics: ""

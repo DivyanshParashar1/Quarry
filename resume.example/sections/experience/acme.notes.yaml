@@ -1,0 +1,10 @@
+# Fictional sample.
+status: usable
+optional: false
+keywords: [Python, FastAPI, PostgreSQL, REST]
+honesty: ""
+bannedPhrases: []
+conflicts: []
+features:
+  - {id: acme.f1, text: Built REST endpoints in FastAPI for an inventory service used by 12 warehouses., source: sample}
+  - {id: acme.f2, text: Cut a slow report query from 8 s to 400 ms by adding a composite PostgreSQL index., source: sample}

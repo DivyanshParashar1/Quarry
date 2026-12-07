@@ -1,0 +1,11 @@
+# Fictional sample.
+status: usable
+optional: false
+keywords: [Node.js, PostGIS, Redis, PostgreSQL, REST]
+honesty: ""
+bannedPhrases: []
+conflicts: []
+features:
+  - {id: trailmap.f1, text: Built a Node.js and PostGIS API that returns the shortest hiking route between two points across 4,000 trail segments., source: sample}
+  - {id: trailmap.f2, text: Cut route lookups from 900 ms to 40 ms with a spatial index and a Redis cache., source: sample}
+  - {id: trailmap.f3, text: Documented the REST endpoints with an OpenAPI file., source: sample}

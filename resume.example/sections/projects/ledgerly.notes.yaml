@@ -1,0 +1,11 @@
+# Fictional sample. Features are the only facts the resume builder may use for this project.
+status: usable
+optional: false
+keywords: [Python, FastAPI, PostgreSQL, pytest, idempotency]
+honesty: "Sample project: no production users."
+bannedPhrases: [production]
+conflicts: []
+features:
+  - {id: ledgerly.f1, text: Built a double-entry payments ledger in FastAPI and PostgreSQL where each balance is the sum of immutable entries., source: sample}
+  - {id: ledgerly.f2, text: Made webhook handling idempotent with unique event keys so a retried payment event never posts twice., source: sample}
+  - {id: ledgerly.f3, text: Covered the ledger with 120 pytest tests including concurrent-posting cases., source: sample}

@@ -1,0 +1,11 @@
+# Fictional sample.
+status: usable
+optional: false
+keywords: [React, TypeScript, WebSockets, PostgreSQL]
+honesty: ""
+bannedPhrases: []
+conflicts: []
+features:
+  - {id: pulse.f1, text: Streamed service metrics to a React dashboard over WebSockets, updating 50 charts every second., source: sample}
+  - {id: pulse.f2, text: Stored 1M data points per day in PostgreSQL with hourly roll-ups for fast history queries., source: sample}
+  - {id: pulse.f3, text: Wrote the dashboard in TypeScript with Vitest component tests., source: sample}

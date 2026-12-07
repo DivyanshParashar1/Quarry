@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { factHash, preferencesSchema, profileSummary, profileVersion, readProfileDir } from './index.js';
 
-const repoProfile = fileURLToPath(new URL('../../../profile', import.meta.url));
+const repoProfile = fileURLToPath(new URL('../../../profile.example', import.meta.url));
 
 function dirWith(facts: string, prefs: string): string {
   const d = mkdtempSync(join(tmpdir(), 'quarry-profile-'));
