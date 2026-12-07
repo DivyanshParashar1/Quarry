@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, ne, notInArray, sql } from 'drizzle-orm';
 import type { DB } from './client.js';
 import { actions, companies, contacts, jobReferralBatches, outreachThreads, reviewItems } from './schema.js';
 
@@ -107,9 +107,9 @@ const notBounced = sql`not exists (select 1 from ${outreachThreads} where ${outr
  * When a contact was last asked (first contact: outreach or referral ask),
  * counting items that are executed, approved (about to go) or pending —
  * so two fan-outs can't both queue the same person. `excludeItemId` skips the
- * item being checked.
+ * item being checked (or several: the other drafts written for the same person).
  */
-export async function lastAskedAt(db: DB, contactId: string, excludeItemId?: string): Promise<{ at: Date; jobId: string | null; status: string } | null> {
+export async function lastAskedAt(db: DB, contactId: string, excludeItemId?: string | string[]): Promise<{ at: Date; jobId: string | null; status: string } | null> {
   const [r] = await db
     .select({
       at: sql<Date>`coalesce(${actions.executedAt}, ${reviewItems.decidedAt}, ${reviewItems.createdAt})`,
@@ -123,7 +123,7 @@ export async function lastAskedAt(db: DB, contactId: string, excludeItemId?: str
         eq(reviewItems.contactId, contactId),
         isFirstContact,
         inArray(reviewItems.status, ['pending', 'approved', 'executed']),
-        excludeItemId ? ne(reviewItems.id, excludeItemId) : undefined,
+        excludeItemId ? (typeof excludeItemId === 'string' ? ne(reviewItems.id, excludeItemId) : notInArray(reviewItems.id, excludeItemId)) : undefined,
         notBounced,
       ),
     )

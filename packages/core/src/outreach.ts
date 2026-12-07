@@ -43,6 +43,7 @@ import {
   getActiveProfile,
   getContact,
   getReviewItem,
+  listReviewItems,
   getState,
   getThread,
   jobsToMatch,
@@ -106,7 +107,8 @@ export type OutreachErrorCode =
   | 'duplicate'
   | 'company_cap'
   | 'no_profile'
-  | 'job_closed';
+  | 'job_closed'
+  | 'account_conflict';
 
 export class OutreachError extends QuarryError {
   constructor(
@@ -154,9 +156,12 @@ export function gmailReader(deps: Pick<OutreachDeps, 'gmail' | 'gmailAccounts'>)
  * logged with, a follow-up from the account that sent the thread's first mail,
  * anything else from the default account.
  */
+/** Mail that is scheduled or sent the moment it is approved (a compose Send, a session draft), never by the send loop. */
+export const isDirectSend = (item: Pick<ReviewItemRow, 'kind' | 'outreachSessionId'>): boolean => item.kind === 'compose' || item.outreachSessionId !== null;
+
 async function senderForItem(deps: OutreachDeps, item: ReviewItemRow): Promise<{ gmail: GmailHandle | undefined; problem: string | null }> {
   let from: string | null = null;
-  if (item.kind === 'compose') {
+  if (isDirectSend(item)) {
     from = (await sentEmailForReviewItem(deps.db, item.id))?.fromAddress ?? null;
   } else if (item.threadId) {
     const t = await getThread(deps.db, item.threadId);
@@ -341,6 +346,8 @@ export async function approveReviewItem(
   const item = await getReviewItem(db, id);
   if (!item) throw new OutreachError(`review item ${id} not found`, 'not_found');
   if (item.status !== 'pending') throw new OutreachError(`item is ${item.status}, not pending`, 'invalid_state');
+  // A session draft is only ever scheduled into a paced slot (approveSessionDraft); this path would leave it for the send loop.
+  if (item.outreachSessionId) throw new OutreachError('this draft belongs to an outreach session: approve it from the dashboard so it gets a paced slot', 'invalid_state');
   if (item.kind === 'attention') {
     // "Fixed it": the paused loop resumes the next time it checks (see syncLinkedInAttention).
     const ok = await transitionReviewItem(db, id, ['pending'], 'approved', { decided: true, decisionNote: opts.note ?? 'resolved' });
@@ -391,7 +398,8 @@ export async function approveReviewItem(
 export async function referralLimitProblem(db: DB, policy: OutreachPolicy, item: ReviewItemRow, now: Date): Promise<{ code: 'cooldown' | 'job_cap'; message: string } | null> {
   if (item.kind !== 'outreach' && item.kind !== 'referral_ask' && !isAskingCompose(item)) return null;
   if (item.contactId && policy.perContactCooldownDays > 0) {
-    const last = await lastAskedAt(db, item.contactId, item.id);
+    // The other draft(s) written for this person in the same session are alternatives, not earlier asks.
+    const last = await lastAskedAt(db, item.contactId, await withSessionSiblings(db, item));
     const until = last ? new Date(last.at.getTime() + policy.perContactCooldownDays * DAY) : null;
     // Pending/approved asks elsewhere block too: two fan-outs must not both queue the same person.
     if (last && (last.status !== 'executed' || (until && until > now))) {
@@ -411,6 +419,13 @@ export async function referralLimitProblem(db: DB, policy: OutreachPolicy, item:
     if (committed >= cap) return { code: 'job_cap', message: `${committed} referral asks for this job are already approved or sent (cap ${cap})` };
   }
   return null;
+}
+
+/** The item's id, plus the ids of the other drafts of the same contact in its outreach session. */
+export async function withSessionSiblings(db: DB, item: Pick<ReviewItemRow, 'id' | 'contactId' | 'outreachSessionId'>): Promise<string[]> {
+  if (!item.outreachSessionId || !item.contactId) return [item.id];
+  const siblings = await listReviewItems(db, { outreachSessionId: item.outreachSessionId, contactId: item.contactId, limit: 500 });
+  return [...new Set([item.id, ...siblings.map((s) => s.id)])];
 }
 
 /** Phase 24: a compose mail that asks for something (referral / intro) is a first contact. */
@@ -566,7 +581,7 @@ async function executeOne(deps: OutreachDeps, item: ReviewItemRow, dryRun: boole
     if (dryRun) {
       await appendEvent(db, { kind: 'outreach.dry_run', subjectType: 'review_item', subjectId: item.id, payload: { to: base.to, subject: base.subject } });
       // The send tick dry-runs every approved item each pass; only a compose Send click is worth a log row.
-      if (item.kind === 'compose') {
+      if (isDirectSend(item)) {
         await logSend(db, item, 'dry_run', { result, at: now });
         await transitionReviewItem(db, item.id, ['approved'], 'executed', { error: null });
       }
@@ -581,12 +596,12 @@ async function executeOne(deps: OutreachDeps, item: ReviewItemRow, dryRun: boole
       await appendEvent(db, { kind: 'outreach.send.failed', subjectType: 'review_item', subjectId: item.id, payload: { error } });
       const attempts = await countEvents(db, 'outreach.send.failed', item.id);
       // A compose mail fails for good: the user is looking at the page and resends; the tick must not send it later.
-      const final = attempts >= MAX_SEND_ATTEMPTS || item.kind === 'compose';
+      const final = attempts >= MAX_SEND_ATTEMPTS || isDirectSend(item);
       await transitionReviewItem(db, item.id, ['approved'], final ? 'failed' : 'approved', {
         error: final ? `gave up after ${attempts} attempts: ${error}` : `attempt ${attempts} failed: ${error}`,
       });
       if (final) await logSend(db, item, 'failed', { at: now, error });
-    } else if (item.kind === 'compose') {
+    } else if (isDirectSend(item)) {
       // Never leave a compose item approved after a failed dry run: a later live tick would send it.
       await transitionReviewItem(db, item.id, ['approved'], 'failed', { error });
       await logSend(db, item, 'failed', { at: now, error });
@@ -679,7 +694,7 @@ export async function logSend(
       ...(status === 'sent' ? { sentAt: o.at } : {}),
       ...(o.threadId !== undefined ? { threadId: o.threadId } : {}),
       ...(o.batchKey ? { batchKey: o.batchKey } : {}),
-      ...(o.input ? { input: o.input } : item.kind !== 'compose' ? { input: draftGrounding(item) } : {}),
+      ...(o.input ? { input: o.input } : !isDirectSend(item) ? { input: draftGrounding(item) } : {}),
       original: item.originalDraft,
     });
   } catch (err) {

@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { findCompanyByName, getOutreachSession, listContacts, recordSentEmail, upsertCompany, upsertContact, type DB } from '@quarry/db';
+import { findCompanyByName, getOutreachSession, listContacts, listSessionCompanies, recordSentEmail, upsertCompany, upsertContact, type DB } from '@quarry/db';
 import { createTestDb, testDbAdminUrl, type TestDb } from '@quarry/db/testing';
 import { fakeGmail } from '@quarry/plugin-sdk/testing';
 import { GmailAccounts } from '../gmail-accounts.js';
@@ -137,9 +137,10 @@ describe.skipIf(!adminUrl)('outreach import (postgres)', () => {
       await expect(startOutreachSession(deps(), { importId: '22222222-2222-4222-8222-222222222222', companyIds: [globex], sendingAccount: 'user1' })).rejects.toThrow(/no contact from this import/);
     });
 
-    it('startDrafting moves draft to drafting once and only sets the status', async () => {
+    it('startDrafting moves draft to drafting once and gives each company a progress row', async () => {
       const { session } = await startOutreachSession(deps(), { importId: IMPORT_ID, companyIds: [await companyIdOf('Globex')], sendingAccount: 'user1' });
       expect((await startDrafting(db, session!.id)).status).toBe('drafting');
+      expect((await listSessionCompanies(db, session!.id)).map((c) => [c.companyName, c.status])).toEqual([['Globex', 'pending']]);
       await expect(startDrafting(db, session!.id)).rejects.toMatchObject({ statusCode: 409 });
       await expect(startDrafting(db, '00000000-0000-4000-8000-000000000000')).rejects.toMatchObject({ statusCode: 404 });
     });

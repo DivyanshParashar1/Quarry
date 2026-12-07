@@ -137,6 +137,6 @@ describe.skipIf(!adminUrl)('outreach import + sessions API (postgres)', () => {
     const session = ok.json() as { id: string };
     expect(session).toMatchObject({ importId, sendingAccount: 'two@gmail.com', status: 'draft', companyIds: ids });
     const got = await app.inject({ method: 'GET', url: `/api/outreach-sessions/${session.id}` });
-    expect(got.json()).toEqual(session);
+    expect(got.json()).toEqual({ ...session, companies: [] });
   });
 });

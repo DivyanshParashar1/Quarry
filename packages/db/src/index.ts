@@ -21,3 +21,4 @@ export * from './sent-email-repo.js';
 export * from './scope-repo.js';
 export * from './universe-repo.js';
 export * from './outreach-import-repo.js';
+export * from './outreach-drafting-repo.js';

@@ -30,10 +30,12 @@ import {
 import { getReviewItem } from '@quarry/db';
 import {
   approveReviewItem,
+  approveSessionDraft,
   draftOutreach,
-  editDraft,
+  editReviewDraft,
   enrichContacts,
   rejectReviewItem,
+  rejectWithRewrite,
   runAutopilot,
   runDeadlines,
   runSequencer,
@@ -98,11 +100,20 @@ export function registerOutreachRoutes(app: FastifyInstance, o: OutreachRouteOpt
       .object({
         status: csv(z.enum(['pending', 'approved', 'rejected', 'executed', 'failed', 'cancelled'])),
         kind: csv(z.enum(['application', 'outreach', 'followup', 'referral_ask', 'attention'])),
+        /** Only the drafts of one outreach session / company. */
+        session: uuid.optional(),
+        company: uuid.optional(),
         limit: z.coerce.number().int().min(1).max(500).default(100),
       })
       .strict()
       .parse(req.query);
-    const items = await listReviewItems(db, { status: q.status ?? ['pending', 'approved'], ...(q.kind ? { kind: q.kind } : {}), limit: q.limit });
+    const items = await listReviewItems(db, {
+      status: q.status ?? ['pending', 'approved'],
+      ...(q.kind ? { kind: q.kind } : {}),
+      ...(q.session ? { outreachSessionId: q.session } : {}),
+      ...(q.company ? { companyId: q.company } : {}),
+      limit: q.limit,
+    });
     return { items };
   });
 
@@ -115,19 +126,28 @@ export function registerOutreachRoutes(app: FastifyInstance, o: OutreachRouteOpt
 
   app.patch('/api/review/:id', async (req) => {
     const { id } = idParams.parse(req.params);
-    return editDraft(db, id, req.body ?? {});
+    return editReviewDraft(db, id, req.body ?? {});
   });
 
   app.post('/api/review/:id/approve', async (req) => {
     const { id } = idParams.parse(req.params);
     const b = z.object({ overrideCompanyCap: z.boolean().default(false), note: z.string().max(500).optional() }).strict().parse(req.body ?? {});
+    // An outreach-session draft is scheduled into one paced slot (never sent at once); anything else queues for the send loop.
+    if ((await getReviewItem(db, id))?.outreachSessionId) {
+      const { item, ...scheduling } = await approveSessionDraft(await deps(), id);
+      return { ...item, ...scheduling };
+    }
     return approveReviewItem(db, o.policy, id, { overrideCompanyCap: b.overrideCompanyCap, ...(b.note ? { note: b.note } : {}) });
   });
 
   app.post('/api/review/:id/reject', async (req, reply) => {
     const { id } = idParams.parse(req.params);
     const b = z.object({ reason: z.string().max(500).optional() }).strict().parse(req.body ?? {});
-    if (!(await getReviewItem(db, id))) return reply.status(404).send({ error: 'not_found', message: `review item ${id} not found` });
+    const item = await getReviewItem(db, id);
+    if (!item) return reply.status(404).send({ error: 'not_found', message: `review item ${id} not found` });
+    // A note on a session draft is an instruction: it comes back rewritten as a new pending draft.
+    const note = b.reason?.trim();
+    if (item.outreachSessionId && note) return rejectWithRewrite({ db, llm: (await deps()).llm }, id, note);
     return rejectReviewItem(db, id, b.reason ?? null);
   });
 

@@ -43,3 +43,4 @@ export * from './pacing.js';
 export * from './compose-research.js';
 export * from './india-scope.js';
 export * from './universe/index.js';
+export * from './outreach-drafting/index.js';

@@ -118,6 +118,15 @@ export const attachmentSchema = z
   .strict();
 export type EmailAttachment = z.infer<typeof attachmentSchema>;
 
+export const emailDraftResearchSchema = z
+  .object({ whatTheyDo: z.string().min(1).max(1000), connectingProject: z.string().min(1).max(1000), theirProblem: z.string().min(1).max(1000) })
+  .strict();
+
+export type EmailDraftResearch = z.infer<typeof emailDraftResearchSchema>;
+
+export const emailDraftGateSchema = z.object({ passed: z.boolean(), problems: z.array(z.string().max(300)).max(20) }).strict();
+export type EmailDraftGate = z.infer<typeof emailDraftGateSchema>;
+
 export const emailDraftSchema = z
   .object({
     to: z.string().email(),
@@ -143,6 +152,10 @@ export const emailDraftSchema = z
      * `X-Quarry-Send-At` header instead of sending; the user's Apps Script sends it.
      */
     sendAt: z.string().datetime({ offset: true }).nullable().default(null),
+    /** Outreach import, researched draft: what it is built on, shown to the reviewer next to the mail. */
+    research: emailDraftResearchSchema.nullable().optional(),
+    /** Outreach import: the review gate's verdict; a failed one is flagged on the draft card, never hidden. */
+    gate: emailDraftGateSchema.nullable().optional(),
   })
   .strict();
 export type EmailDraft = z.infer<typeof emailDraftSchema>;

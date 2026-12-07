@@ -119,6 +119,59 @@ export function createQuarryMcp(api: ApiClient, opts: { version?: string } = {})
   );
 
   server.registerTool(
+    'outreach_drafts_list',
+    {
+      title: 'List outreach session drafts',
+      description:
+        "The drafts of one outreach import session (cold emails per contact: `cold_simple` and `cold_research`, the researched one has `draft.research`). Each has the full text, `draft.gate` ({ passed, problems } from the review gate: 110-170 words, polite, one ask) and its status. Filter by company or status (default pending). Drafts are written by the drafting job; to change them use outreach_draft_update. You can never approve.",
+      inputSchema: {
+        sessionId: z.string().uuid(),
+        companyId: z.string().uuid().optional(),
+        status: z.array(z.enum(['pending', 'approved', 'failed', 'executed', 'rejected', 'cancelled'])).default(['pending']),
+        limit: z.number().int().min(1).max(500).default(100),
+      },
+      annotations: readOnly,
+    },
+    (a) => run(() => api.get('/api/review', { kind: 'outreach', session: a.sessionId, company: a.companyId, status: a.status.join(','), limit: a.limit })),
+  );
+
+  server.registerTool(
+    'outreach_draft_update',
+    {
+      title: 'Change outreach session drafts',
+      description:
+        "Change pending drafts of an outreach session. Either give new `subject`/`body` (applied to every id, then re-checked by the gate), or an `instruction` such as 'shorter, ask for a call': the LLM rewrites each draft keeping its facts and the gate checks it again. Each draft's result is reported separately. This never approves or sends anything: the user approves in the Review tab.",
+      inputSchema: {
+        itemIds: z.array(z.string().uuid()).min(1).max(50),
+        sessionId: z.string().uuid(),
+        subject: z.string().min(1).optional(),
+        body: z.string().min(1).optional(),
+        instruction: z.string().min(1).max(1000).optional(),
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    },
+    async ({ itemIds, sessionId, subject, body, instruction }) => {
+      if (subject === undefined && body === undefined) {
+        // The server answers 400 without an instruction, so a call with nothing to change is an error, not a no-op.
+        return run(() => api.send('POST', `/api/outreach-sessions/${sessionId}/rewrite`, { itemIds, ...(instruction ? { instruction } : {}) }));
+      }
+      if (instruction) return fail('Give either subject/body or an instruction, not both.');
+      const results = [];
+      for (const id of itemIds) {
+        try {
+          // Only drafts of the named session: a plain PATCH would edit any pending review item.
+          const item = await api.get<{ outreachSessionId: string | null }>(`/api/review/${id}`);
+          if (item.outreachSessionId !== sessionId) throw new Error(`review item ${id} is not a draft of session ${sessionId}`);
+          results.push({ id, ok: true, gate: (await api.send<{ draft: { gate: unknown } }>('PATCH', `/api/review/${id}`, { ...(subject ? { subject } : {}), ...(body ? { body } : {}) })).draft.gate });
+        } catch (err) {
+          results.push({ id, ok: false, error: err instanceof Error ? err.message : String(err) });
+        }
+      }
+      return ok({ results });
+    },
+  );
+
+  server.registerTool(
     'approve',
     {
       title: 'Approve (sends email)',

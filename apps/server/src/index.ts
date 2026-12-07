@@ -4,12 +4,13 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { findUp, loadAppConfig, loadEnv, createLogger } from '@quarry/shared';
 import { createDb } from '@quarry/db';
-import { createPageFetcher, embedPending, handleStageEvent, runMatch, runSweep, setStageSink, type StageEvent, importLinkedInEmployees, runAtsRecheck, runNightlyDiscovery, launchBrowser, runApplyTick, linkedinBrowserFactory, pollLinkedInTracker, runDeadlines, runLinkedInSendTick, DomainRateLimiter, enqueueSourceFetches, runAlertSource, registerOutreachWorkers, registerSourceWorker, runAutopilot, startBoss } from '@quarry/core';
+import { createPageFetcher, embedPending, handleStageEvent, runMatch, runSweep, setStageSink, type StageEvent, importLinkedInEmployees, runAtsRecheck, runNightlyDiscovery, launchBrowser, runApplyTick, linkedinBrowserFactory, pollLinkedInTracker, runDeadlines, runLinkedInSendTick, DomainRateLimiter, enqueueDrafting, enqueueSourceFetches, registerDraftingWorker, resumeDrafting, runAlertSource, registerOutreachWorkers, registerSourceWorker, runAutopilot, startBoss } from '@quarry/core';
 import { buildApi } from './api.js';
 import { createRegistry } from '@quarry/plugins';
 import { createLazyEmbedder } from '@quarry/embeddings';
 import { createGmailAccounts, lazyAutopilotDeps, lazyLLM, lazyOutreachDeps, lazyTailorDeps } from './runtime.js';
 import { createOrchestrator } from './orchestrator.js';
+import { lazyDraftingDeps } from './drafting-runtime.js';
 import { ChatRunner } from './chat-runner.js';
 import { homedir } from 'node:os';
 import { existsSync } from 'node:fs';
@@ -86,6 +87,10 @@ export async function bootstrap() {
   }
 
   const llmLazy = lazyLLM({ env, config, db, log });
+  // Outreach import: the background job that researches, builds a resume and drafts mails per company.
+  await registerDraftingWorker(boss, lazyDraftingDeps({ db, log, limiter, llm: llmLazy }), db);
+  const resumed = await resumeDrafting(boss, db);
+  if (resumed) log.info({ sessions: resumed }, 'continuing outreach sessions that were drafting');
   const deadlineDeps = async () => ({ db, registry, log, limiter, dryRun: env.MODE !== 'live', llm: await llmLazy(), policy: config.deadlines });
   if (config.deadlines.nightly) {
     if (!(await boss.getQueue('deadlines.nightly').catch(() => null))) await boss.createQueue('deadlines.nightly', { retryLimit: 0, expireInSeconds: 60 * 60 });
@@ -265,6 +270,7 @@ export async function bootstrap() {
     outreachImportsDir: join(ws ? dirname(ws) : process.cwd(), 'data', 'imports'),
     live: env.MODE === 'live',
     enqueueFetch: (ids) => enqueueSourceFetches(boss, ids),
+    enqueueDrafting: (sessionId) => enqueueDrafting(boss, sessionId),
     config,
     pages: () => createPageFetcher({ limiter }),
     linkedinDeps,

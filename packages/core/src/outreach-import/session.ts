@@ -1,4 +1,4 @@
-import { contactHistoryByEmail, contactsOfImport, createOutreachSession, getOutreachSession, transitionOutreachSession, type DB, type OutreachSessionRow } from '@quarry/db';
+import { contactHistoryByEmail, contactsOfImport, createOutreachSession, ensureSessionCompanies, getOutreachSession, transitionOutreachSession, type DB, type OutreachSessionRow } from '@quarry/db';
 import { defaultSenderAddress, resolveComposeSender } from '../compose.js';
 import type { OutreachDeps } from '../outreach.js';
 import { OutreachImportError } from './errors.js';
@@ -63,13 +63,16 @@ export async function requireOutreachSession(db: DB, id: string): Promise<Outrea
 }
 
 /**
- * The hook for background drafting: the one place that moves a session from `draft` to
- * `drafting`. It only sets the status; the drafting worker (a later task) calls it, does the
- * work for `session.companyIds` and moves the session on to `review`, then `done`.
+ * The one place that moves a session from `draft` to `drafting` (409 otherwise) and gives each of
+ * its companies a progress row. The drafting worker (`outreach-drafting/`) does the work and moves
+ * the session on to `ready`.
  */
 export async function startDrafting(db: DB, sessionId: string): Promise<OutreachSessionRow> {
   const started = await transitionOutreachSession(db, sessionId, 'draft', 'drafting');
-  if (started) return started;
+  if (started) {
+    await ensureSessionCompanies(db, sessionId, started.companyIds);
+    return started;
+  }
   const session = await requireOutreachSession(db, sessionId);
   throw new OutreachImportError(`session is already ${session.status}`, 409);
 }

@@ -183,6 +183,13 @@
       "when": 1796608032235,
       "tag": "0025_regular_titanium_man",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1796649754251,
+      "tag": "0026_narrow_bushwacker",
+      "breakpoints": true
     }
   ]
 }

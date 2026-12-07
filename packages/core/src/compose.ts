@@ -588,7 +588,7 @@ export async function composeRecipientChecks(
   deps: Pick<ComposeDeps, 'db' | 'policy'>,
   m: { to: string; subject: string; body: string; attachmentCount: number; purpose: ComposePurpose; role?: string | undefined },
   now: Date,
-  opts: { excludeItemId?: string } = {},
+  opts: { excludeItemId?: string | string[] } = {},
 ): Promise<{ blocking: string[]; warnings: string[]; contact: Awaited<ReturnType<typeof findContactByEmail>> }> {
   const { db } = deps;
   const c = checkComposeText(m);

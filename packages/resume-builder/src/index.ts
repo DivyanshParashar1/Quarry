@@ -1,6 +1,7 @@
 export * from './assemble.js';
 export * from './build.js';
 export * from './catalog.js';
+export * from './company-resume.js';
 export * from './content-schema.js';
 export * from './content.js';
 export * from './context.js';

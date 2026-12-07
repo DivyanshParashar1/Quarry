@@ -155,6 +155,8 @@ describe.skipIf(!adminUrl)('API coverage (every route, postgres)', () => {
     { route: 'POST /api/outreach-import/:id/commit', url: () => `/api/outreach-import/${NIL}/commit`, body: () => ({}), expect: [404] },
     { route: 'POST /api/outreach-sessions', url: () => '/api/outreach-sessions', body: () => ({ importId: NIL, companyIds: [NIL], sendingAccount: 'user1' }), expect: [503] },
     { route: 'GET /api/outreach-sessions/:id', url: () => `/api/outreach-sessions/${NIL}`, expect: [404] },
+    { route: 'POST /api/outreach-sessions/:id/draft', url: () => `/api/outreach-sessions/${NIL}/draft`, body: () => ({}), expect: [503] },
+    { route: 'POST /api/outreach-sessions/:id/rewrite', url: () => `/api/outreach-sessions/${NIL}/rewrite`, body: () => ({ itemIds: [NIL], instruction: 'shorter' }), expect: [503] },
     { route: 'GET /api/sent-emails', url: () => '/api/sent-emails?from=a%40b.co', expect: [200] },
     { route: 'GET /api/sent-emails/:id', url: () => `/api/sent-emails/${NIL}`, expect: [404] },
     { route: 'GET /api/sent-emails/:id/attachments/:n', url: () => `/api/sent-emails/${NIL}/attachments/0`, expect: [404] },

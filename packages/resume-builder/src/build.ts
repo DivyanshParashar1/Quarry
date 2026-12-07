@@ -38,6 +38,8 @@ export interface CycleReport {
 }
 
 export interface BuildReport {
+  /** The approved spec: which entries and bullets are on the page. */
+  spec: ResumeSpec;
   pdfPath: string;
   texPath: string;
   pages: number;
@@ -100,7 +102,7 @@ async function write(spec: ResumeSpec, tex: string, cycles: CycleReport[], o: Bu
   await mkdir(dir, { recursive: true });
   await Promise.all([writeFile(`${stem}.tex`, tex), writeFile(`${stem}.pdf`, pdf)]);
   const last = cycles.at(-1)!;
-  return { pdfPath: `${stem}.pdf`, texPath: `${stem}.tex`, pages, fill: last.fill, cycles };
+  return { spec, pdfPath: `${stem}.pdf`, texPath: `${stem}.tex`, pages, fill: last.fill, cycles };
 }
 
 /** generate spec -> lint (+1 repair) -> fit -> review, redone with the reviewer's notes, up to `maxCycles` times. */

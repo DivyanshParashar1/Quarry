@@ -20,6 +20,8 @@ export interface NewReviewItem {
   companyId: string | null;
   threadId?: string | null;
   batchId?: string | null;
+  /** Outreach import: the drafting session this mail belongs to. */
+  outreachSessionId?: string | null;
   draft: Record<string, unknown>;
   notBefore?: Date | null;
 }
@@ -27,7 +29,7 @@ export interface NewReviewItem {
 export async function createReviewItem(db: DB, r: NewReviewItem): Promise<ReviewItemRow> {
   const [row] = await db
     .insert(reviewItems)
-    .values({ ...r, threadId: r.threadId ?? null, batchId: r.batchId ?? null, notBefore: r.notBefore ?? null, originalDraft: r.draft })
+    .values({ ...r, threadId: r.threadId ?? null, batchId: r.batchId ?? null, outreachSessionId: r.outreachSessionId ?? null, notBefore: r.notBefore ?? null, originalDraft: r.draft })
     .returning();
   return row!;
 }
@@ -47,10 +49,12 @@ export interface ReviewListRow extends ReviewItemRow {
 
 export async function listReviewItems(
   db: DB,
-  f: { status?: ReviewStatus[]; kind?: ReviewKind[]; limit?: number; ids?: string[]; companyId?: string } = {},
+  f: { status?: ReviewStatus[]; kind?: ReviewKind[]; limit?: number; ids?: string[]; companyId?: string; outreachSessionId?: string; contactId?: string } = {},
 ): Promise<ReviewListRow[]> {
   const conds: SQL[] = [];
   if (f.companyId) conds.push(eq(reviewItems.companyId, f.companyId));
+  if (f.contactId) conds.push(eq(reviewItems.contactId, f.contactId));
+  if (f.outreachSessionId) conds.push(eq(reviewItems.outreachSessionId, f.outreachSessionId));
   if (f.status?.length) conds.push(inArray(reviewItems.status, f.status));
   if (f.kind?.length) conds.push(inArray(reviewItems.kind, f.kind));
   if (f.ids?.length) conds.push(inArray(reviewItems.id, f.ids));

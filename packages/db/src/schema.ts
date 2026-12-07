@@ -587,6 +587,8 @@ export const reviewItems = pgTable(
     threadId: uuid('thread_id').references((): AnyPgColumn => outreachThreads.id, { onDelete: 'set null' }),
     /** Phase 8: the referral fan-out this item belongs to. */
     batchId: uuid('batch_id').references((): AnyPgColumn => jobReferralBatches.id, { onDelete: 'set null' }),
+    /** Outreach import: the drafting session this cold email was written for. */
+    outreachSessionId: uuid('outreach_session_id').references((): AnyPgColumn => outreachSessions.id, { onDelete: 'set null' }),
     draft: jsonb('draft').notNull(),
     /** As the actor prepared it, before human edits. */
     originalDraft: jsonb('original_draft').notNull(),
@@ -609,6 +611,7 @@ export const reviewItems = pgTable(
     statusIdx: index('review_items_status_idx').on(t.status, t.createdAt),
     contactIdx: index('review_items_contact_idx').on(t.contactId),
     batchIdx: index('review_items_batch_idx').on(t.batchId),
+    sessionIdx: index('review_items_outreach_session_idx').on(t.outreachSessionId),
   }),
 );
 
@@ -1009,7 +1012,7 @@ export const dismissedJobs = pgTable('dismissed_jobs', {
 // Outreach import: drafting sessions over an imported list
 // ---------------------------------------------------------------------------
 
-export const outreachSessionStatusEnum = pgEnum('outreach_session_status', ['draft', 'drafting', 'review', 'done']);
+export const outreachSessionStatusEnum = pgEnum('outreach_session_status', ['draft', 'drafting', 'review', 'done', 'ready']);
 
 /**
  * One drafting session over companies from an outreach import: every mail in it
@@ -1024,3 +1027,28 @@ export const outreachSessions = pgTable('outreach_sessions', {
   status: outreachSessionStatusEnum('status').notNull().default('draft'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
+
+export const outreachSessionCompanyStatusEnum = pgEnum('outreach_session_company_status', ['pending', 'running', 'done', 'failed']);
+
+/**
+ * Drafting progress of one company in a session: what the research found, which
+ * resume was built for it and why it failed. A restart continues from these rows.
+ */
+export const outreachSessionCompanies = pgTable(
+  'outreach_session_companies',
+  {
+    sessionId: uuid('session_id')
+      .notNull()
+      .references(() => outreachSessions.id, { onDelete: 'cascade' }),
+    companyId: uuid('company_id')
+      .notNull()
+      .references(() => companies.id, { onDelete: 'cascade' }),
+    status: outreachSessionCompanyStatusEnum('status').notNull().default('pending'),
+    /** The company research (website pages + web search); null until done. */
+    research: jsonb('research'),
+    resumeVariantId: uuid('resume_variant_id').references(() => resumeVariants.id, { onDelete: 'set null' }),
+    error: text('error'),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({ pk: primaryKey({ columns: [t.sessionId, t.companyId] }) }),
+);

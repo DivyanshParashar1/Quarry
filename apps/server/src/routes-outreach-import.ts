@@ -6,16 +6,19 @@ import {
   defaultSenderAddress,
   mappingSchema,
   previewImportRows,
-  requireOutreachSession,
+  rewriteSessionDrafts,
   saveMapping,
   saveUpload,
+  sessionProgress,
+  startDrafting,
   startOutreachSession,
   type OutreachDeps,
 } from '@quarry/core';
 
 // Outreach import: upload any spreadsheet, map its columns by hand, preview the
 // rows with their status, commit them, then open a drafting session over some
-// of the companies. No LLM anywhere in this flow; nothing is sent.
+// of the companies, then draft emails for them in the background (docs/outreach-drafting.md).
+// Nothing here sends: approving a draft (the review routes) is what schedules it.
 
 export interface OutreachImportRouteOptions {
   db: DB;
@@ -23,6 +26,8 @@ export interface OutreachImportRouteOptions {
   importsDir: string;
   /** Gmail accounts, for "already contacted from which account" and the sessions' sending account. */
   outreachDeps?: () => Promise<OutreachDeps>;
+  /** Queue the drafting job of a session (the server's pg-boss); absent in tests that don't need it. */
+  enqueueDrafting?: (sessionId: string) => Promise<unknown>;
 }
 
 const MAX_UPLOAD = 10 * 1024 * 1024;
@@ -82,8 +87,27 @@ export function registerOutreachImportRoutes(app: FastifyInstance, o: OutreachIm
     return reply.status(201).send(session);
   });
 
+  /** The session with each company's progress: status, research done, resume, drafts written, error. */
   app.get('/api/outreach-sessions/:id', async (req) => {
     const { id } = idParams.parse(req.params);
-    return requireOutreachSession(db, id);
+    return sessionProgress(db, id);
+  });
+
+  /** Start drafting (`draft` → `drafting`, 409 otherwise) and queue the job; poll the session for progress. */
+  app.post('/api/outreach-sessions/:id/draft', async (req, reply) => {
+    const { id } = idParams.parse(req.params);
+    if (!o.enqueueDrafting) throw Object.assign(new Error('background jobs are not available on this server'), { statusCode: 503 });
+    await startDrafting(db, id);
+    await o.enqueueDrafting(id);
+    return reply.status(202).send(await sessionProgress(db, id));
+  });
+
+  /** Apply one instruction to pending drafts of the session (the LLM rewrites, the gate re-checks); never approves. */
+  app.post('/api/outreach-sessions/:id/rewrite', async (req) => {
+    const { id } = idParams.parse(req.params);
+    const body = z.object({ itemIds: z.array(z.string().uuid()).min(1).max(50), instruction: z.string().trim().min(1).max(1000) }).strict().parse(req.body ?? {});
+    if (!o.outreachDeps) throw Object.assign(new Error('the LLM is not configured on this server'), { statusCode: 503 });
+    const deps = await o.outreachDeps();
+    return { results: await rewriteSessionDrafts({ db, llm: deps.llm }, id, body.itemIds, body.instruction) };
   });
 }

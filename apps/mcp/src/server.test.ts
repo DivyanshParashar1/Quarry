@@ -55,7 +55,7 @@ describe('quarry MCP server', () => {
     const { tools } = await client.listTools();
     const names = tools.map((t) => t.name).sort();
     expect(names).toEqual(
-      expect.arrayContaining(['add_company', 'add_contact', 'approve', 'draft_outreach', 'edit_draft', 'find_emails', 'get_job', 'list_jobs', 'list_resume_variants', 'pipeline_status', 'profile_get', 'profile_update_fact', 'reject', 'review_queue', 'run_autopilot', 'run_source', 'tailor_resume', 'discover_ats', 'discover_companies', 'recent_companies', 'fan_out_referrals', 'referral_status', 'infer_deadline', 'draft_application', 'advance_job', 'expire_job', 'tag_company', 'find_companies', 'get_company']),
+      expect.arrayContaining(['add_company', 'add_contact', 'approve', 'draft_outreach', 'edit_draft', 'find_emails', 'get_job', 'list_jobs', 'list_resume_variants', 'pipeline_status', 'profile_get', 'profile_update_fact', 'reject', 'review_queue', 'run_autopilot', 'run_source', 'tailor_resume', 'discover_ats', 'discover_companies', 'recent_companies', 'fan_out_referrals', 'referral_status', 'infer_deadline', 'draft_application', 'advance_job', 'expire_job', 'tag_company', 'find_companies', 'get_company', 'outreach_drafts_list', 'outreach_draft_update']),
     );
     // Only `approve` may be destructive.
     expect(tools.filter((t) => t.annotations?.destructiveHint).map((t) => t.name)).toEqual(['approve']);
@@ -80,6 +80,30 @@ describe('quarry MCP server', () => {
     expect(calls[4]).toMatchObject({ method: 'POST', path: '/api/companies/discover-ats', body: { name: 'Walmart', domain: 'walmart.com', save: true } });
     await client.callTool({ name: 'discover_companies', arguments: { list: 'yc', maxNew: 5 } });
     expect(calls[5]).toMatchObject({ method: 'POST', path: '/api/discovery/run', body: { list: 'yc', maxNew: 5 } });
+  });
+
+  it('outreach session tools list drafts, edit text, or rewrite by instruction; none can approve', async () => {
+    const OTHER = '22222222-2222-4222-8222-222222222222';
+    const { api, calls } = fakeApi({ '/api/review': { items: [] }, [`/api/review/${ID}`]: { outreachSessionId: ID }, [`/api/review/${OTHER}`]: { outreachSessionId: null } });
+    const { client } = await connect(api);
+    await client.callTool({ name: 'outreach_drafts_list', arguments: { sessionId: ID, companyId: ID } });
+    expect(calls[0]).toMatchObject({ method: 'GET', path: '/api/review', query: { kind: 'outreach', session: ID, company: ID, status: 'pending', limit: 100 } });
+    await client.callTool({ name: 'outreach_draft_update', arguments: { itemIds: [ID], sessionId: ID, instruction: 'shorter' } });
+    expect(calls[1]).toMatchObject({ method: 'POST', path: `/api/outreach-sessions/${ID}/rewrite`, body: { itemIds: [ID], instruction: 'shorter' } });
+    const edited = await client.callTool({ name: 'outreach_draft_update', arguments: { itemIds: [ID, ID], sessionId: ID, subject: 'New subject' } });
+    expect(calls.slice(2).filter((c) => c.method === 'PATCH')).toMatchObject([{ method: 'PATCH', path: `/api/review/${ID}`, body: { subject: 'New subject' } }, { method: 'PATCH', path: `/api/review/${ID}` }]);
+    expect(JSON.parse(text(edited)).results).toHaveLength(2);
+    // A draft of another session (or no session) is never patched.
+    const before = calls.length;
+    const foreign = await client.callTool({ name: 'outreach_draft_update', arguments: { itemIds: [OTHER], sessionId: ID, subject: 'x' } });
+    expect(JSON.parse(text(foreign)).results[0]).toMatchObject({ id: OTHER, ok: false });
+    expect(calls.slice(before).some((c) => c.method === 'PATCH')).toBe(false);
+    // Both a text and an instruction is refused here; neither goes to the rewrite endpoint, which answers 400 without an instruction.
+    const count = calls.length;
+    expect((await client.callTool({ name: 'outreach_draft_update', arguments: { itemIds: [ID], sessionId: ID, instruction: 'x', body: 'y' } })).isError).toBe(true);
+    expect(calls).toHaveLength(count);
+    await client.callTool({ name: 'outreach_draft_update', arguments: { itemIds: [ID], sessionId: ID } });
+    expect(calls.at(-1)).toEqual({ method: 'POST', path: `/api/outreach-sessions/${ID}/rewrite`, body: { itemIds: [ID] } });
   });
 
   it('onboarding tools upload local resume files, apply a staged run and read the status', async () => {

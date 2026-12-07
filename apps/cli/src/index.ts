@@ -52,6 +52,7 @@ import {
   selectResumeForJob,
   SOURCE_PLUGIN_FOR_ATS,
   startBoss,
+  enqueueDrafting,
   waitForJobs,
   type SourceRunSummary,
   purgeNonIndia,
@@ -65,6 +66,7 @@ import { createEmbedder, createGmailReader, createLLM, outreachDeps, tailorDeps 
 import { CmdError, contactsCommand, outreachCommand, reviewCommand } from './outreach-cmds.js';
 import { onboardCommand } from './onboard-cmd.js';
 import { outreachImportCommand } from './outreach-import-cmd.js';
+import { outreachSessionCommand } from './outreach-session-cmd.js';
 import { GMAIL_SUBCOMMANDS, gmailCommand } from './gmail-cmds.js';
 import { resumeBuildCommand, resumeContentCommand } from './resume-build-cmd.js';
 import { bouncesCommand, standbyCommand } from './standby-cmds.js';
@@ -179,6 +181,9 @@ Outreach (nothing is sent without an approved review item; dry run unless --live
   quarry review approve <id> [--override-company-cap] | reject <id> [--reason <text>]
   quarry outreach import <file.xlsx|file.csv> --map companyName=<col>,contactEmail=<col>[,contactName=<col>,role=<col>,website=<col>,notes=<col>+<col>] [--sheet <name>] [--dry-run]
       Import your own outreach list (any columns): per-row status incl. already contacted; see docs/outreach-import.md.
+  quarry outreach-session draft <id> | show <id>
+      Queue the drafting job of an outreach session (research, one resume and two drafts per contact; the server's
+      worker runs it) / show each company's progress; see docs/outreach-drafting.md.
   quarry outreach send [--live] [--watch]
       Send approved emails (one per run; --watch keeps going, respecting caps and spacing).
   quarry outreach followups           Draft due follow-ups for review.
@@ -241,6 +246,16 @@ function loadDotEnv(): void {
       return;
     }
     if (dirname(dir) === dir) return;
+  }
+}
+
+/** Queue a drafting job on pg-boss without starting a worker; the server's worker picks it up. */
+async function enqueueSessionDrafting(databaseUrl: string, sessionId: string): Promise<void> {
+  const boss = await startBoss(databaseUrl);
+  try {
+    await enqueueDrafting(boss, sessionId);
+  } finally {
+    await boss.stop({ graceful: true, timeout: 10_000 });
   }
 }
 
@@ -539,6 +554,7 @@ async function main(argv: string[]): Promise<number> {
       return 0;
     }
     if (cmd === 'review') return await reviewCommand(sub, arg, values, cmdCtx);
+    if (cmd === 'outreach-session') return await outreachSessionCommand(sub, arg, cmdCtx, (id) => enqueueSessionDrafting(env.DATABASE_URL, id));
     if (cmd === 'outreach' && sub === 'import') return await outreachImportCommand(arg, values, cmdCtx);
     if (cmd === 'outreach') return await outreachCommand(sub, values, cmdCtx);
     if (cmd === 'standby') return await standbyCommand(sub, arg, values, cmdCtx);

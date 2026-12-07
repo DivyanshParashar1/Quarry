@@ -76,7 +76,8 @@ export function isPrivateHost(hostname: string): boolean {
   return h === '::1' || h === '::' || /^f[cd][0-9a-f]{2}:/.test(h) || /^fe80:/.test(h);
 }
 
-async function readLink(pages: PageFetcher, raw: string): Promise<{ link: ResearchLink; text?: string }> {
+/** Read one page (https only, no private hosts, rate-limited, robots.txt respected); `html` is the page source when it is HTML. */
+export async function readLink(pages: PageFetcher, raw: string): Promise<{ link: ResearchLink; text?: string; html?: string }> {
   let url: URL;
   try {
     url = new URL(/^[a-z]+:\/\//i.test(raw) ? raw : `https://${raw}`);
@@ -93,7 +94,7 @@ async function readLink(pages: PageFetcher, raw: string): Promise<{ link: Resear
     if (!isHtml && !ct.startsWith('text/') && !ct.includes('json')) return { link: { url: url.href, ok: false, error: `not a web page (${ct.split(';')[0]})` } };
     const text = (isHtml ? htmlToText(page.body) : page.body).slice(0, LINK_TEXT_CHARS).trim();
     if (!text) return { link: { url: url.href, ok: false, error: 'page has no readable text' } };
-    return { link: { url: page.url, ok: true }, text };
+    return { link: { url: page.url, ok: true }, text, ...(isHtml ? { html: page.body } : {}) };
   } catch (err) {
     return { link: { url: url.href, ok: false, error: (err as Error).message } };
   }

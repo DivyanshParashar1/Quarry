@@ -108,6 +108,8 @@ export interface ApiOptions {
   composeAttachmentsDir?: string;
   /** Where outreach-import uploads are kept (default data/imports). */
   outreachImportsDir?: string;
+  /** Queue the drafting job of an outreach session (the server's pg-boss). */
+  enqueueDrafting?: (sessionId: string) => Promise<unknown>;
   /** MODE=live (the Compose page shows "Dry run" otherwise). */
   live?: boolean;
 }
@@ -123,6 +125,7 @@ const OUTREACH_STATUS: Record<OutreachErrorCode, number> = {
   contact_inactive: 422,
   no_profile: 422,
   job_closed: 422,
+  account_conflict: 409,
 };
 
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
@@ -277,7 +280,12 @@ export async function buildApi(opts: ApiOptions): Promise<FastifyInstance> {
     live: !!opts.live,
   });
 
-  registerOutreachImportRoutes(app, { db, importsDir: opts.outreachImportsDir ?? 'data/imports', ...(opts.outreachDeps ? { outreachDeps: opts.outreachDeps } : {}) });
+  registerOutreachImportRoutes(app, {
+    db,
+    importsDir: opts.outreachImportsDir ?? 'data/imports',
+    ...(opts.outreachDeps ? { outreachDeps: opts.outreachDeps } : {}),
+    ...(opts.enqueueDrafting ? { enqueueDrafting: opts.enqueueDrafting } : {}),
+  });
 
   registerContactRoutes(app, {
     db,
