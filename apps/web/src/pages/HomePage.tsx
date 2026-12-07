@@ -146,7 +146,7 @@ export function HomePage() {
   const sent = useQuery({ queryKey: ['sent', ''], queryFn: () => listSent(''), retry: false });
   const drafts = useQuery({
     queryKey: ['outreach-drafts'],
-    queryFn: listOutreachDrafts,
+    queryFn: () => listOutreachDrafts(),
     retry: false,
   });
 

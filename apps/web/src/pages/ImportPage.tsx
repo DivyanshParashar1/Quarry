@@ -171,7 +171,7 @@ function Mapper({ filename, upload }: Loaded) {
               onBack={() => setStage('map')}
               onStart={() => start.mutate()}
               starting={start.isPending}
-              started={start.data?.ok === true}
+              session={start.data?.ok ? start.data.session : null}
               error={start.error}
               conflicts={conflicts}
             />

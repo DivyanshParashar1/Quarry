@@ -24,18 +24,22 @@ import {
   progress,
   type ReviewFilter,
 } from '@/lib/outreachReview';
-import { buildHash } from '@/lib/route';
+import { buildHash, useRoute } from '@/lib/route';
 import { EmptyState, LinkButton, Meter, SkeletonRows, useToast } from '@/ui';
 
 export function OutreachReviewPage() {
   const qc = useQueryClient();
   const toast = useToast();
   const assistant = useAssistant();
+  const sessionId = useRoute().query.get('session') ?? undefined;
   const [filter, setFilter] = useState<ReviewFilter>('all');
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
 
-  const drafts = useQuery({ queryKey: ['outreach-drafts'], queryFn: listOutreachDrafts });
+  const drafts = useQuery({
+    queryKey: ['outreach-drafts', sessionId],
+    queryFn: () => listOutreachDrafts(sessionId),
+  });
   const sent = useQuery({ queryKey: ['sent', ''], queryFn: () => listSent(''), retry: false });
   const context = useQuery({
     queryKey: ['sending-context'],
@@ -102,6 +106,15 @@ export function OutreachReviewPage() {
               </>
             )}
             . One account per session.
+            {sessionId && (
+              <>
+                {' '}
+                Showing one import session.{' '}
+                <a className="text-brand underline" href={buildHash('/outreach')}>
+                  Show all drafts
+                </a>
+              </>
+            )}
           </p>
         </div>
         <LinkButton href={buildHash('/outreach/import')}>Import a list</LinkButton>

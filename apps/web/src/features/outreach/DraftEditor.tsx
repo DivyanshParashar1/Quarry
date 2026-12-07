@@ -99,6 +99,17 @@ export function DraftEditor({
       )}
       {kind === 'researched' && item.draft.research && <Research research={item.draft.research} />}
 
+      {item.draft.gate && !item.draft.gate.passed && (
+        <div role="alert" className="rounded-xl border border-line bg-soft p-3 text-[13px]">
+          <b className="font-medium text-danger">This draft did not pass the review gate.</b>
+          <ul className="m-0 mt-1 pl-5">
+            {item.draft.gate.problems.map((problem) => (
+              <li key={problem}>{problem}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       <div>
         <Label htmlFor="draft-subject">Subject</Label>
         <Input

@@ -1,8 +1,8 @@
 import type { GmailAccount } from '@/api/accounts';
 import type { SelectableCompany } from '@/lib/importMapping';
-import type { SessionConflict } from '@/api/importer';
-import { Button, Card, Checkbox, ErrorNote, Eyebrow, Glass, LinkButton, Pill } from '@/ui';
-import { buildHash } from '@/lib/route';
+import type { OutreachSession, SessionConflict } from '@/api/importer';
+import { DraftProgress } from './DraftProgress';
+import { Button, Card, Checkbox, ErrorNote, Eyebrow, Glass } from '@/ui';
 import { cn } from '@/lib/utils';
 
 interface CompanyPickerProps {
@@ -90,12 +90,13 @@ interface SessionStartProps {
   onBack: () => void;
   onStart: () => void;
   starting: boolean;
-  started: boolean;
+  /** The session once it exists; the emails are drafted from it. */
+  session: OutreachSession | null;
   error: unknown;
   conflicts: SessionConflict[];
 }
 
-/** One sending account per session; then drafting runs in the background. */
+/** One sending account per session; once it exists, its emails are drafted in the background. */
 export function SessionStart({
   companyCount,
   accounts,
@@ -105,7 +106,7 @@ export function SessionStart({
   onBack,
   onStart,
   starting,
-  started,
+  session,
   error,
   conflicts,
 }: SessionStartProps) {
@@ -157,24 +158,13 @@ export function SessionStart({
         </Button>
         <Button
           variant="primary"
-          disabled={!account || companyCount === 0 || starting || started}
+          disabled={!account || companyCount === 0 || starting || !!session}
           onClick={onStart}
         >
-          {started
-            ? 'Drafting in background'
-            : starting
-              ? 'Starting...'
-              : 'Draft all in background'}
+          {session ? 'Session started' : starting ? 'Starting...' : 'Start session'}
         </Button>
       </div>
-      {started && (
-        <div className="flex flex-wrap items-center gap-3">
-          <Pill tone="ok">Drafting started. You will see drafts as they finish.</Pill>
-          <LinkButton size="sm" href={buildHash('/outreach')}>
-            Review drafts
-          </LinkButton>
-        </div>
-      )}
+      {session && <DraftProgress sessionId={session.id} />}
     </Glass>
   );
 }

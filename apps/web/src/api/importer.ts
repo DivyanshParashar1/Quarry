@@ -85,6 +85,24 @@ export interface OutreachSession {
   createdAt: string;
 }
 
+export type CompanyStatus = 'pending' | 'running' | 'done' | 'failed';
+
+/** One company of a session while its emails are drafted in the background. */
+export interface CompanyProgress {
+  companyId: string;
+  name: string;
+  status: CompanyStatus;
+  researched: boolean;
+  /** The resume built for this company: `/api/resume-variants/<id>/pdf`. */
+  resumeVariantId: string | null;
+  drafts: number;
+  error: string | null;
+}
+
+export interface SessionProgress extends OutreachSession {
+  companies: CompanyProgress[];
+}
+
 export const uploadSheet = (file: File): Promise<UploadResult> => {
   const form = new FormData();
   form.append('file', file);
@@ -141,3 +159,10 @@ export async function startSession(input: {
     throw err;
   }
 }
+
+export const getSession = (id: string): Promise<SessionProgress> =>
+  getJson<SessionProgress>(`/api/outreach-sessions/${id}`);
+
+/** Queue the background drafting of a session (research, one resume and the emails per company). */
+export const draftSession = (id: string): Promise<SessionProgress> =>
+  send<SessionProgress>(`/api/outreach-sessions/${id}/draft`, 'POST');

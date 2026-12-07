@@ -19,6 +19,12 @@ export interface DraftResearch {
   theirProblem: string;
 }
 
+/** The review gate's verdict on a draft (length, politeness, one ask); a failed one is shown on the card. */
+export interface DraftGate {
+  passed: boolean;
+  problems: string[];
+}
+
 export interface EmailDraft {
   to: string;
   toName: string;
@@ -29,6 +35,7 @@ export interface EmailDraft {
   /** ISO time of the reserved slot once scheduled. */
   sendAt: string | null;
   research?: DraftResearch | null;
+  gate?: DraftGate | null;
 }
 
 export interface ReviewItem {
@@ -46,9 +53,12 @@ export interface ReviewItem {
 
 const OUTREACH_STATUSES: ReviewStatus[] = ['pending', 'approved', 'rejected', 'executed'];
 
-export const listOutreachDrafts = (): Promise<ReviewItem[]> =>
+/** Every outreach draft, or only those of one drafting session. */
+export const listOutreachDrafts = (sessionId?: string): Promise<ReviewItem[]> =>
   getJson<{ items: ReviewItem[] }>(
-    `/api/review?kind=outreach&status=${OUTREACH_STATUSES.join(',')}&limit=500`,
+    `/api/review?kind=outreach&status=${OUTREACH_STATUSES.join(',')}&limit=500${
+      sessionId ? `&session=${sessionId}` : ''
+    }`,
   ).then((r) => r.items);
 
 /** The decision endpoints answer the updated row; callers only need to know it worked. */
